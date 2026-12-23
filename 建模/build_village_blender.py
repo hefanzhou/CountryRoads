@@ -13,6 +13,147 @@ from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt
 from mathutils.bvhtree import BVHTree
 
+# Revised SVG keeps the e292 caption but omits the north/south road stroke.
+# Restore the original route beside (not over) the relocated irrigation ditch.
+MIDDLE_ROAD_PLAN = ((2052,1408),(2057,1530),(2056,1652),(2058,1915),(2059,2227),(2050,2261))
+RUIN_FOOTPRINT_SCALE = 1.30
+RUIN_RELIEF_SCALE = .60
+RUIN_RISE = 7.5 * RUIN_RELIEF_SCALE
+
+
+def add_middle_road(scene):
+    import bpy
+    import math
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    coll=next(c for c in scene.collection.children if c.name.startswith('03 ·'))
+    name='穿过田野的泥土路 · 南北向'
+    existing=coll.objects.get(name)
+    if existing is not None: return existing
+    ground=[o for o in scene.objects if o.type=='MESH' and (o.name.startswith(('连续地形','一级旱地 ·','二级稻田 ·','三级稻田 ·','四级稻田 ·','灌溉沟 ·','绕山泥土公路','田间横路及北段','一级旱地南沿小路')))]
+    assert any(o.name.startswith('连续地形') for o in ground)
+    vs=[]; fs=[]
+    for o in ground:
+        k=len(vs); vs.extend(o.matrix_world@v.co for v in o.data.vertices)
+        fs.extend(tuple(k+i for i in f.vertices) for f in o.data.polygons)
+    surface=BVHTree.FromPolygons(vs,fs,epsilon=.00001)
+    scale=.112
+    points=[Vector(((x-1974)*scale,(1995-y)*scale)) for x,y in MIDDLE_ROAD_PLAN]
+    centers=[]
+    for a,b in zip(points,points[1:]):
+        n=math.ceil((b-a).length/.34)
+        centers.extend(a.lerp(b,j/n) for j in range(n))
+    centers.append(points[-1]); seq=[]
+    for i,c in enumerate(centers):
+        d=(centers[min(i+1,len(centers)-1)]-centers[max(i-1,0)]).normalized(); side=Vector((-d.y,d.x)); heights=[]
+        for x in (-1.36,-.95,-.48,0,.48,.95,1.36):
+            pos=c+x*side; hit,*_=surface.ray_cast((pos.x,pos.y,55),(0,0,-1),90)
+            if hit is not None: heights.append(hit.z)
+        assert heights, (i,c)
+        seq.append((c,side,max(heights)))
+    out=[]; faces=[]; mats=[]
+    offsets=(-1.36,-1.15,-.65,-.52,0,.52,.65,1.15,1.36)
+    for i,(c,side,h) in enumerate(seq):
+        # A short feather keeps the road continuous across raised field lips.
+        h=max(seq[j][2]-.25*abs(i-j) for j in range(max(0,i-4),min(len(seq),i+5)))
+        for x in offsets:
+            pos=c+x*side; out.append((pos.x,pos.y,h+.145+.033*(1-(x/1.36)**2)))
+    n=len(offsets)
+    for i in range(len(seq)-1):
+        for j in range(n-1):
+            k=n*i+j; faces.append((k,k+n,k+n+1,k+1)); mats.append(1 if j in (0,n-2) else 2 if j in (2,5) else 0)
+    for j in (0,n-1):
+        lower=len(out)
+        for i in range(len(seq)):
+            x,y,z=out[i*n+j]; hit,*_=surface.ray_cast((x,y,55),(0,0,-1),90)
+            out.append((x,y,min(z-.06,hit.z-.075) if hit is not None else z-.12))
+        for i in range(len(seq)-1):
+            a,b=i*n+j,(i+1)*n+j; face=(a,lower+i,lower+i+1,b)
+            faces.append(face if j==0 else face[::-1]); mats.append(1)
+    org=Vector(out[len(seq)//2*n+n//2]); data=bpy.data.meshes.new(name)
+    data.from_pydata([Vector(v)-org for v in out],[],faces); data.update()
+    for m in ('道路 | 夯土','道路 | 草土路肩','道路 | 浅车辙'): data.materials.append(bpy.data.materials[m])
+    for face,idx in zip(data.polygons,mats): face.material_index=idx; face.use_smooth=True
+    ob=bpy.data.objects.new(name,data); coll.objects.link(ob); ob.location=org
+    ob['SVG 图元']='e292（新版文字标注；按上一版道路及截图补线）'
+    ob['尺寸说明']='路面与路肩总宽 2.72 m（示意），沿灌溉沟东侧连接北侧田边与南侧公路。'
+    return ob
+
+
+def apply_sky_and_ochre(scene):
+    import bpy
+
+    def rgba(s):
+        rgb=[int(s[i:i+2],16)/255 for i in (0,2,4)]
+        return tuple(((x+.055)/1.055)**2.4 if x>.04045 else x/12.92 for x in rgb)+(1,)
+
+    def earth(name,a,b):
+        m=bpy.data.materials.get(name) or bpy.data.materials.new(name)
+        m.diffuse_color=rgba(a); m.use_nodes=True
+        nt=m.node_tree; nt.nodes.clear()
+        out=nt.nodes.new('ShaderNodeOutputMaterial'); bs=nt.nodes.new('ShaderNodeBsdfPrincipled'); bs.inputs['Roughness'].default_value=.89
+        g=nt.nodes.new('ShaderNodeNewGeometry'); t=nt.nodes.new('ShaderNodeTexNoise'); t.inputs['Scale'].default_value=1.17; t.inputs['Detail'].default_value=3.7
+        nt.links.new(g.outputs['Position'],t.inputs['Vector'])
+        r=nt.nodes.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position=.16; r.color_ramp.elements[0].color=rgba(a); r.color_ramp.elements[1].position=.88; r.color_ramp.elements[1].color=rgba(b)
+        nt.links.new(t.outputs['Fac'],r.inputs[0]); nt.links.new(r.outputs['Color'],bs.inputs['Base Color'])
+        n=nt.nodes.new('ShaderNodeBump'); n.inputs['Strength'].default_value=.21; n.inputs['Distance'].default_value=.095
+        nt.links.new(t.outputs['Fac'],n.inputs['Height']); nt.links.new(n.outputs['Normal'],bs.inputs['Normal']); nt.links.new(bs.outputs['BSDF'],out.inputs['Surface'])
+        return m
+
+    ground=scene.objects.get('连续地形 · 后山与塘口'); assert ground and ground.type=='MESH'
+    mound=ground.vertex_groups.get('寨址凸丘'); top=ground.vertex_groups.get('寨址平顶'); assert mound and top
+    group_sets=[{v.index for v in ground.data.vertices if any(g.group==vg.index and g.weight>.5 for g in v.groups)} for vg in (mound,top)]
+    top_mat=earth('寨址 | 平顶黄土','c39758','e1bd7a')
+    slope_mat=earth('寨址 | 坡肩黄土','a5763d','c5995a')
+    mats=ground.data.materials
+    for m in (top_mat,slope_mat):
+        if mats.find(m.name)<0: mats.append(m)
+    slots=[mats.find(m.name) for m in (slope_mat,top_mat)]; counts=[0,0]
+    hill=ground.vertex_groups.get('后山地表')
+    hill_verts={v.index for v in ground.data.vertices if any(g.group==hill.index for g in v.groups)} if hill else set()
+    for f in ground.data.polygons:
+        if sum(i in group_sets[0] for i in f.vertices)<=len(f.vertices)//2:
+            if f.material_index in slots: f.material_index=int(sum(i in hill_verts for i in f.vertices)>len(f.vertices)//2)
+            continue
+        j=int(sum(i in group_sets[1] for i in f.vertices)>len(f.vertices)//2)
+        f.material_index=slots[j]; counts[j]+=1
+    assert all(counts), counts
+    ground.data.update()
+
+    w=scene.world or bpy.data.worlds.new('柔光环境'); scene.world=w; w.use_nodes=True
+    nt=w.node_tree; N=nt.nodes; L=nt.links
+    output=next((n for n in N if n.type=='OUTPUT_WORLD' and n.is_active_output),None)
+    if output is None: output=N.new('ShaderNodeOutputWorld')
+    sky_mix=N.get('村庄 · 仅相机见到天空')
+    if sky_mix is None:
+        surface=output.inputs['Surface']
+        previous=surface.links[0].from_socket if surface.is_linked else None
+        if previous is None:
+            ambient=N.new('ShaderNodeBackground'); ambient.inputs[0].default_value=(.41,.46,.55,1); ambient.inputs[1].default_value=.48; previous=ambient.outputs['Background']
+        sky_mix=N.new('ShaderNodeMixShader'); sky_mix.name='村庄 · 仅相机见到天空'; sky_mix.location=(580,160)
+        L.new(previous,sky_mix.inputs[1]); rays=N.new('ShaderNodeLightPath'); rays.location=(330,410); L.new(rays.outputs['Is Camera Ray'],sky_mix.inputs[0]); L.new(sky_mix.outputs[0],surface)
+        direction=N.new('ShaderNodeTexCoord'); direction.location=(-800,140)
+        # Window coordinates vary across an orthographic image; world ray direction does not.
+        sep=N.new('ShaderNodeSeparateXYZ'); sep.location=(-570,200); L.new(direction.outputs['Window'],sep.inputs[0])
+        horizon=N.new('ShaderNodeValToRGB'); horizon.location=(-140,250); horizon.color_ramp.elements[0].color=rgba('d3e9f5'); horizon.color_ramp.elements[1].color=rgba('81b0d8'); L.new(sep.outputs['Y'],horizon.inputs['Fac'])
+        cloudscale=N.new('ShaderNodeVectorMath'); cloudscale.operation='MULTIPLY'; cloudscale.location=(-570,-115); cloudscale.inputs[1].default_value=(1.20,2.75,1.0); L.new(direction.outputs['Window'],cloudscale.inputs[0])
+        noise=N.new('ShaderNodeTexNoise'); noise.location=(-390,-105); noise.inputs['Scale'].default_value=3.5; noise.inputs['Detail'].default_value=3.0; L.new(cloudscale.outputs['Vector'],noise.inputs['Vector'])
+        cloud=N.new('ShaderNodeValToRGB'); cloud.location=(-140,-85); cloud.color_ramp.elements[0].position=.50; cloud.color_ramp.elements[1].position=.72; cloud.color_ramp.elements[1].color=(.60,.60,.60,1); L.new(noise.outputs['Fac'],cloud.inputs['Fac'])
+        mix=N.new('ShaderNodeMixRGB'); mix.location=(125,130); mix.inputs[2].default_value=rgba('f4f8fc'); L.new(cloud.outputs['Color'],mix.inputs[0]); L.new(horizon.outputs['Color'],mix.inputs[1]); backdrop=N.new('ShaderNodeBackground'); backdrop.location=(350,135); backdrop.inputs['Strength'].default_value=1.18; L.new(mix.outputs[0],backdrop.inputs['Color']); L.new(backdrop.outputs['Background'],sky_mix.inputs[2])
+    # The oversized studio floor would hide the world in all three existing views.
+    # Keep its data available, but let the camera see the sky itself.
+    for o in scene.objects:
+        if o.name.startswith('影棚底色') and o.type=='MESH': o.hide_render=True; o.hide_set(True)
+    scene.render.film_transparent=False
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type!='VIEW_3D': continue
+            s=area.spaces.active.shading
+            s.background_type='VIEWPORT'; s.background_color=rgba('a9cde7')[:3]; area.tag_redraw()
+    return {'mound_faces':counts[0],'plateau_faces':counts[1],'world':w.name}
+
+
 BASE = Path(__file__).resolve().parent
 SVG = BASE / '村庄平面图 .svg'
 PNG = BASE / '村庄平面图.png'
@@ -32,7 +173,7 @@ scene['尺度说明'] = '平面图为非测绘示意。约定 1 SVG 单位 = 0.1
 scene['操作'] = '布局集合按类别分组；建筑部件从属各自根节点。相机：全村鸟瞰、老宅近景、正俯视。参考底图为隐藏集合。'
 scene['方向说明'] = '保留图面上下左右关系，未推定地理方位。'
 scene['田坝分级'] = '一级（村基、旱地）最高，二至四级稻田逐级下降；田面示意标高 +3.55 / +2.33 / +1.61 / +0.69 m。'
-scene['寨址'] = '按 u1051、u1053、u1054 等高线塑造平顶凸丘；不推定遗址墙体或建筑。'
+scene['寨址'] = f'按 u1051、u1053、u1054 等高线塑造黄土平顶；平面轮廓系数 {RUIN_FOOTPRINT_SCALE:g}，相对隆起 {RUIN_RISE:g} 米（示意）。'
 bpy.context.preferences.filepaths.save_version = 0
 
 
@@ -282,30 +423,30 @@ def hill_height(x,y):
     return smoothstep(0,12.5,edge)*(1.2+crest)
 
 
-def ruin_height(x,y):
-    dx,dy=x-ruin_center[0],y-ruin_center[1]; r=hypot(dx,dy)
+def ruin_height(x,y,footprint=RUIN_FOOTPRINT_SCALE,relief=RUIN_RELIEF_SCALE):
+    dx,dy=x-ruin_center[0],y-ruin_center[1]; r=hypot(dx,dy)/footprint
     if r>23: return 0.
     a=(math.atan2(dy,dx)%(2*pi))*len(ruin_tables[0])/(2*pi); i=int(a); j=(i+1)%len(ruin_tables[0]); q=a-i
     r0,r1,r2=sorted(tab[i]*(1-q)+tab[j]*q for tab in ruin_tables)
-    if r>=r0: return .8*(1-smoothstep(r0,r0+5.4,r))
-    if r>=r1: return .8+2.2*(1-smoothstep(r1,r0,r))
-    if r>=r2: return 3.0+2.8*(1-smoothstep(r2,r1,r))
-    return 5.8+1.7*(1-smoothstep(.76*r2,r2,r))
+    if r>=r0: h=.8*(1-smoothstep(r0,r0+5.4,r))
+    elif r>=r1: h=.8+2.2*(1-smoothstep(r1,r0,r))
+    elif r>=r2: h=3.0+2.8*(1-smoothstep(r2,r1,r))
+    else: h=5.8+1.7*(1-smoothstep(.76*r2,r2,r))
+    return h*relief
 
 
-def rawground(x,y):
+def rawground(x,y,footprint=RUIN_FOOTPRINT_SCALE,relief=RUIN_RELIEF_SCALE):
     u,v=uv(x,y)
     z=.46+.92*smoothstep(1700,1746,u)+.72*smoothstep(2020,2092,u)+1.22*smoothstep(2220,2258,u)
     terrace_high=smoothstep(1640,1700,u)*(1-smoothstep(1529,1556,v))
     z=z+(3.32-z)*terrace_high
     z+=(2.10-z)*smoothstep(2070,2205,u)*smoothstep(2070,2240,v)*(1-smoothstep(2210,2250,u))
-    hill=hill_height(x,y); mound=ruin_height(x,y)
+    hill=hill_height(x,y); mound=ruin_height(x,y,footprint,relief)
     base=z+.046*sin(u*.009+v*.006)+.043*cos(v*.012-u*.004)+hill
-    plateau=ruin_center
     if mound>0:
         # Blend to a single flat top; the contour geometry controls the shoulder.
-        blend=smoothstep(5.7,7.5,mound)
-        base=base*(1-blend)+(3.32+hill_height(*plateau))*blend+mound
+        blend=smoothstep(5.7*relief,7.5*relief,mound)
+        base=base*(1-blend)+(3.32+hill_height(*ruin_center))*blend+mound
     return base
 
 
@@ -342,7 +483,7 @@ def ground_mat(x,y): return int(hill_height(x,y)>.45)
 
 terrain_ob=triangulated([body]+pond_edge,1.23,terrain,'连续地形 · 后山与塘口',land,[grass,hill_grass],ground_mat)
 terrain_ob['SVG 图元']='e45 / u1055 / u1054 / u1051 / u1053'
-for name,mask in [('后山地表',lambda x,y: inside(x,y,hill_boundary)),('寨址凸丘',lambda x,y: ruin_height(x,y)>.15),('寨址平顶',lambda x,y: ruin_height(x,y)>7.498)]:
+for name,mask in [('后山地表',lambda x,y: inside(x,y,hill_boundary)),('寨址凸丘',lambda x,y: ruin_height(x,y)>.15*RUIN_RELIEF_SCALE),('寨址平顶',lambda x,y: ruin_height(x,y)>RUIN_RISE-.002*RUIN_RELIEF_SCALE)]:
     group=terrain_ob.vertex_groups.new(name=name)
     indices=[v.index for v in terrain_ob.data.vertices if mask(v.co.x+terrain_ob.location.x,v.co.y+terrain_ob.location.y)]
     assert indices, name
@@ -430,6 +571,8 @@ road_group_id='e220'
 roads2=[e for e in groups[road_group_id] if e.get('stroke')=='#ecdcb8']
 road_paths=[pts(e) for e in roads2]
 road_mask=[(p,float(e.get('stroke-width'))*S/2,bounds(p,4)) for p,e in zip(road_paths,roads2)]
+middle_mask=[xy(p) for p in MIDDLE_ROAD_PLAN]
+road_mask.append((middle_mask,1.36,bounds(middle_mask,3)))
 
 
 def near_road(x,y, extra=.18):
@@ -614,6 +757,10 @@ homenames={'u1017':'菜地北民居','u1018':'菜地西民居','u1019':'北侧�
 
 def build_house(id,e,ridge_el,index):
     u,v,w,h=[float(e.get(k)) for k in ('x','y','width','height')]
+    if id=='e256':
+        # Keep the larger footprint; align the rear wall with the two houses beside the vegetable plot.
+        neighbor=groups['u1018'][0]
+        u=float(neighbor.get('x'))+float(neighbor.get('width'))-w
     cx,cy=xy((u+w/2,v+h/2)); wd,dp=w*S,h*S
     c=old if id in oldnames else homes; classic=c==old; gate=id=='u1014'; hall=id in ('u1005','u1006')
     bn=(oldnames|homenames)[id]
@@ -890,6 +1037,10 @@ for area in bpy.context.screen.areas:
         s.region_3d.view_location=(*xy((2251,1885)),0); s.region_3d.view_distance=310
         s.region_3d.view_rotation=long.rotation_euler.to_quaternion(); s.region_3d.view_perspective='CAMERA'
 scene.render.filepath='//'+OVERVIEW
+bpy.context.view_layer.update()
+assert len(add_middle_road(scene).data.polygons)>2000
+look=apply_sky_and_ochre(scene)
+print('VILLAGE_LOOK',look,flush=True)
 assert len(oldnames)==sum(o.type=='EMPTY' for o in old.objects)
 assert len(homenames)==sum(o.type=='EMPTY' for o in homes.objects)
 assert all(any(o.get('SVG 图元')==pid for o in water.objects) for pid in pond_ids)
