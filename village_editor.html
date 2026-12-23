@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>村庄平面图编辑器</title>
+<style>
+:root{--bg:#f1ede4;--panel:#fbf9f4;--line:#d9d2c2;--ink:#2e2a24;--muted:#7b7263;--acc:#3d6b52;--acc2:#e6efe7;--warn:#b4532a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:13px/1.5 "Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+#app{display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:150px 1fr 300px;height:100vh}
+#topbar{grid-column:1/4;display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+#topbar .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+#topbar .sp{flex:1}
+button{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:4px;padding:3px 9px;cursor:pointer}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.on{background:var(--acc2);border-color:var(--acc);color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+#tools{background:var(--panel);border-right:1px solid var(--line);padding:8px 6px;overflow:auto}
+#tools .grp{font-size:11px;color:var(--muted);margin:8px 2px 4px}
+#tools button{display:flex;align-items:center;gap:6px;width:100%;margin-bottom:3px;text-align:left;padding:5px 8px}
+#tools button .ic{width:18px;text-align:center;font-size:14px}
+#presets{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
+#presets .chip{display:inline-block;margin:2px 2px 0 0;padding:2px 7px;font-size:12px}
+#stage{position:relative;overflow:hidden;background:#e9e4d6}
+#svg{width:100%;height:100%;display:block;user-select:none}
+#side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#side h3{margin:0;padding:7px 10px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line);font-weight:600}
+#props{padding:8px 10px;overflow:auto;max-height:56%}
+#props .row{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+#props .row>label{width:78px;flex:none;color:var(--muted);font-size:12px}
+#props .row>div{flex:1;display:flex;gap:4px;align-items:center;min-width:0}
+#props input[type=text],#props input[type=number],#props select,#props textarea{width:100%;font:inherit;padding:2px 5px;border:1px solid var(--line);border-radius:3px;background:#fff}
+#props textarea{height:74px;resize:vertical;font-size:12px;white-space:pre}
+#props input[type=color]{width:34px;height:22px;padding:0;border:1px solid var(--line);border-radius:3px;background:#fff}
+#props input[type=checkbox]{margin:0}
+#props .hint{color:var(--muted);font-size:12px;padding:6px 2px}
+#props .btns{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
+#layers{flex:1;overflow:auto;border-top:1px solid var(--line)}
+#layers .row{display:flex;align-items:center;gap:6px;padding:3px 8px;border-bottom:1px solid #efe9dc;cursor:pointer;font-size:12px}
+#layers .row:hover{background:#f4f0e6}
+#layers .row.on{background:var(--acc2)}
+#layers .row .tg{width:20px;height:18px;line-height:16px;text-align:center;border:1px solid var(--line);border-radius:3px;font-size:11px;color:var(--muted);background:#fff;flex:none}
+#layers .row .tg.act{color:var(--acc);border-color:var(--acc)}
+#layers .row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#layers .row .ty{color:var(--muted);font-size:11px;flex:none}
+#statusbar{grid-column:1/4;display:flex;gap:14px;align-items:center;padding:3px 10px;background:var(--panel);border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+#statusbar b{color:var(--ink);font-weight:600}
+#toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);background:#2e2a24;color:#fff;padding:7px 14px;border-radius:5px;font-size:12.5px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:9}
+#err{position:fixed;left:8px;bottom:36px;right:8px;background:#fff3ee;border:1px solid var(--warn);color:var(--warn);padding:6px 10px;border-radius:4px;font-size:12px;display:none;z-index:10;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar"></div>
+  <div id="tools"></div>
+  <div id="stage">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <defs><clipPath id="canvasClip"><rect id="clipRect" x="0" y="0" width="1000" height="1400"/></clipPath></defs>
+      <g id="viewport">
+        <g id="under"></g>
+        <g clip-path="url(#canvasClip)"><g id="scene"></g></g>
+        <g id="overlay" pointer-events="none"></g>
+      </g>
+    </svg>
+  </div>
+  <div id="side">
+    <h3>属性</h3>
+    <div id="props"></div>
+    <h3>图层（上方为最上层）</h3>
+    <div id="layers"></div>
+  </div>
+  <div id="statusbar"><span id="hint"></span><span class="sp" style="flex:1"></span><span id="stat"></span></div>
+</div>
+<div id="toast"></div>
+<div id="err"></div>
+<input type="file" id="fileJSON" accept=".json,application/json" hidden>
+<input type="file" id="fileImg" accept="image/*" hidden>
+
+<script>
+const DEFAULT_SCENE = {"version":1,"w":1000,"h":1474,"bg":"#f6f1e4","image":null,"elements":[{"type":"poly","kind":"ground","pts":[[0,54],[1000,54],[1000,1454],[0,1454]],"fill":"#efe9d8","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"图面底色","id":"e1","visible":true,"locked":false},{"type":"poly","kind":"ground","pts":[[24,94],[716,94],[726,754],[726,1084],[660,1084],[560,1066],[470,1044],[400,1009],[350,982],[300,959],[250,956],[24,956]],"fill":"#e3eac9","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"田坝底色","id":"e2","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,98],[151,98],[151,222],[24,222]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e3","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,222],[151,222],[151,346],[24,346]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e4","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,346],[151,346],[151,472],[24,472]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e5","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,472],[151,472],[151,599],[24,599]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e6","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,599],[151,599],[151,726],[24,726]],"fill":"#d3dfb4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e7","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,726],[151,726],[151,854],[24,854]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e8","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[24,854],[151,854],[151,944],[24,944]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e9","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,98],[211,98],[211,222],[151,222]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e10","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,222],[211,222],[211,346],[151,346]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e11","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,346],[211,346],[211,472],[151,472]],"fill":"#cfe1d8","stroke":"#7f9f95","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"waves","name":"冬水田","id":"e12","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,472],[211,472],[211,599],[151,599]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e13","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,599],[211,599],[211,726],[151,726]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e14","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,726],[211,726],[211,854],[151,854]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e15","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[151,854],[211,854],[211,944],[151,944]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e16","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,98],[320,98],[320,222],[237,222]],"fill":"#e5eacb","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e17","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,222],[320,222],[320,346],[237,346]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e18","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,346],[320,346],[320,472],[237,472]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e19","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,472],[320,472],[320,599],[237,599]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e20","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,599],[320,599],[320,726],[237,726]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e21","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,726],[320,726],[320,854],[237,854]],"fill":"#cfe1d8","stroke":"#7f9f95","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"waves","name":"冬水田","id":"e22","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[237,854],[320,854],[320,944],[237,944]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e23","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,98],[415,98],[415,222],[320,222]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e24","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,222],[415,222],[415,346],[320,346]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e25","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,346],[415,346],[415,472],[320,472]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e26","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,472],[415,472],[415,599],[320,599]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e27","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,599],[415,599],[415,726],[320,726]],"fill":"#d3dfb4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e28","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,726],[415,726],[415,854],[320,854]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e29","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[320,854],[415,854],[415,944],[320,944]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e30","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[415,98],[512,98],[512,224],[415,224]],"fill":"#d3dfb4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e31","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[415,224],[512,224],[512,346],[415,346]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e32","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[415,759],[512,759],[512,899],[415,899]],"fill":"#e5eacb","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e33","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[415,899],[512,899],[512,1064],[415,1064]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e34","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[512,98],[605,98],[605,224],[512,224]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e35","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[512,224],[605,224],[605,346],[512,346]],"fill":"#dfe7c4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e36","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[512,759],[605,759],[605,899],[512,899]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e37","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[512,899],[605,899],[605,1064],[512,1064]],"fill":"#cfe1d8","stroke":"#7f9f95","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"waves","name":"冬水田","id":"e38","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[605,98],[716,98],[716,224],[605,224]],"fill":"#d3dfb4","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e39","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[605,224],[716,224],[716,346],[605,346]],"fill":"#d7e2ba","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e40","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[605,759],[716,759],[716,899],[605,899]],"fill":"#dbe5bd","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e41","visible":true,"locked":false},{"type":"poly","kind":"field","pts":[[605,899],[716,899],[716,1064],[605,1064]],"fill":"#e0e6bf","stroke":"#8f8562","sw":1.1,"dash":"","smooth":false,"op":1,"decor":"","name":"田块","id":"e42","visible":true,"locked":false},{"type":"line","kind":"ridge","pts":[[30,294],[179,460]],"stroke":"#8f8562","sw":1.5,"dash":"","smooth":false,"arrow":"","name":"斜田埂","id":"e43","visible":true,"locked":false},{"type":"line","kind":"ridge","pts":[[30,644],[179,743]],"stroke":"#8f8562","sw":1.5,"dash":"","smooth":false,"arrow":"","name":"斜田埂","id":"e44","visible":true,"locked":false},{"type":"poly","kind":"hill","pts":[[700,44],[694,144],[706,244],[714,354],[712,464],[704,574],[708,684],[716,794],[730,894],[752,959],[790,999],[845,1012],[905,1002],[960,986],[1010,979],[1010,44]],"fill":"#cddbb8","stroke":"#6f8f5c","sw":1.6,"dash":"","smooth":false,"op":1,"decor":"","name":"后山","id":"e45","visible":true,"locked":false},{"type":"line","kind":"contour","pts":[[742.4,44],[729.5,144],[740.1,244],[754.7,354],[758.3,464],[746.7,574],[743.2,684],[750.6,794],[771.2,894],[797.2,959],[836.3,999],[891.4,1012],[951.4,1002],[1006.1,986],[1055.9,979]],"stroke":"#6f8f5c","sw":1.6,"dash":"","smooth":true,"arrow":"","name":"等高线","id":"e46","visible":true,"locked":false},{"type":"line","kind":"contour","pts":[[795.4,44],[775.7,144],[776.9,244],[791.5,354],[805.6,464],[799.7,574],[788.8,684],[786.6,794],[808.4,894],[840.4,959],[883.7,999],[940.0,1012],[999.0,1002],[1052.1,986],[1101.2,979]],"stroke":"#6f8f5c","sw":1.0,"dash":"","smooth":true,"arrow":"","name":"等高线","id":"e47","visible":true,"locked":false},{"type":"line","kind":"contour","pts":[[822.5,44],[840.3,144],[860.9,244],[849.3,354],[825.8,464],[825.7,574],[855.5,684],[869.7,794],[863.8,894],[871.0,959],[903.7,999],[957.9,1012],[1018.5,1002],[1075.0,986],[1125.8,979]],"stroke":"#6f8f5c","sw":1.6,"dash":"","smooth":true,"arrow":"","name":"等高线","id":"e48","visible":true,"locked":false},{"type":"line","kind":"contour","pts":[[914.2,44],[874.9,144],[867.3,244],[896.9,354],[929.7,464],[919.2,574],[886.9,684],[877.7,794],[915.0,894],[959.6,959],[1007.9,999],[1065.1,1012],[1123.5,1002],[1175.1,986],[1223.4,979]],"stroke":"#6f8f5c","sw":1.0,"dash":"","smooth":true,"arrow":"","name":"等高线","id":"e49","visible":true,"locked":false},{"type":"line","kind":"contour","pts":[[917.2,44],[930.3,144],[988.1,244],[1010.8,354],[967.1,464],[921.6,574],[946.8,684],[1003.9,794],[1025.8,894],[1025.7,959],[1044.7,999],[1093.5,1012],[1158.2,1002],[1221.0,986],[1274.4,979]],"stroke":"#6f8f5c","sw":1.6,"dash":"","smooth":true,"arrow":"","name":"等高线","id":"e50","visible":true,"locked":false},{"type":"poly","kind":"plot","pts":[[762,112],[862,92],[884,166],[792,196]],"fill":"#e3dcae","stroke":"#a39a63","sw":1.0,"dash":"","smooth":false,"op":1,"decor":"hatch","name":"坡耕地","hatchColor":"#a39a63","hatchGap":16,"hatchAngle":0,"hatchDash":"4 3","id":"e51","visible":true,"locked":false},{"type":"poly","kind":"plot","pts":[[792,610],[892,590],[908,676],[804,700]],"fill":"#e3dcae","stroke":"#a39a63","sw":1.0,"dash":"","smooth":false,"op":1,"decor":"hatch","name":"坡耕地","hatchColor":"#a39a63","hatchGap":16,"hatchAngle":0,"hatchDash":"4 3","id":"e52","visible":true,"locked":false},{"type":"line","kind":"path","pts":[[688,384],[730,372],[775,339],[815,294],[850,234],[888,172]],"stroke":"#8a6f4a","sw":2.4,"dash":"5 4","smooth":true,"arrow":"","name":"上山路","id":"e53","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":867.8,"y":429.9,"r":5.1,"name":"树","id":"e54","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":909.5,"y":193.6,"r":5.0,"name":"树","id":"e55","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":921.2,"y":583.3,"r":4.0,"name":"树","id":"e56","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":994.6,"y":60.3,"r":5.3,"name":"树","id":"e57","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":920.2,"y":341.5,"r":4.4,"name":"树","id":"e58","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":942.2,"y":788.6,"r":5.4,"name":"树","id":"e59","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":808.8,"y":793.1,"r":5.4,"name":"树","id":"e60","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":966.5,"y":153.3,"r":5.3,"name":"树","id":"e61","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":842.5,"y":512.0,"r":5.7,"name":"树","id":"e62","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":944.4,"y":740.4,"r":4.0,"name":"树","id":"e63","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":896.9,"y":311.6,"r":4.8,"name":"树","id":"e64","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":917.8,"y":316.0,"r":5.1,"name":"树","id":"e65","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":964.5,"y":695.2,"r":5.7,"name":"树","id":"e66","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":852.6,"y":553.5,"r":5.9,"name":"树","id":"e67","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":911.3,"y":798.4,"r":5.3,"name":"树","id":"e68","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":821.7,"y":217.8,"r":5.9,"name":"树","id":"e69","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":746.3,"y":639.7,"r":5.6,"name":"树","id":"e70","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":896.8,"y":129.4,"r":4.8,"name":"树","id":"e71","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":938.4,"y":309.6,"r":4.2,"name":"树","id":"e72","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":894.3,"y":548.6,"r":6.2,"name":"树","id":"e73","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":842.9,"y":563.3,"r":4.4,"name":"树","id":"e74","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":725.1,"y":201.7,"r":4.1,"name":"树","id":"e75","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":910.6,"y":123.6,"r":4.5,"name":"树","id":"e76","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":958.1,"y":854.0,"r":4.6,"name":"树","id":"e77","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":790.1,"y":727.9,"r":4.2,"name":"树","id":"e78","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":795.7,"y":668.5,"r":4.8,"name":"树","id":"e79","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":893.1,"y":160.5,"r":3.9,"name":"树","id":"e80","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":954.7,"y":226.4,"r":3.9,"name":"树","id":"e81","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":962.4,"y":954.9,"r":5.8,"name":"树","id":"e82","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":989.2,"y":700.9,"r":5.0,"name":"树","id":"e83","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":769.1,"y":847.6,"r":4.6,"name":"树","id":"e84","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":899.2,"y":945.5,"r":6.0,"name":"树","id":"e85","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":994.8,"y":820.4,"r":6.2,"name":"树","id":"e86","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":768.9,"y":741.6,"r":5.9,"name":"树","id":"e87","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":742.2,"y":233.4,"r":4.2,"name":"树","id":"e88","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":744.3,"y":404.2,"r":5.7,"name":"树","id":"e89","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":970.9,"y":174.7,"r":4.4,"name":"树","id":"e90","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":793.8,"y":231.2,"r":4.4,"name":"树","id":"e91","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":831.8,"y":814.7,"r":4.0,"name":"树","id":"e92","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":860.6,"y":249.1,"r":5.9,"name":"树","id":"e93","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":853.9,"y":902.9,"r":4.9,"name":"树","id":"e94","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":806.4,"y":764.7,"r":6.0,"name":"树","id":"e95","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":806.5,"y":908.5,"r":4.6,"name":"树","id":"e96","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":719.2,"y":135.0,"r":5.8,"name":"树","id":"e97","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":761.3,"y":766.4,"r":4.5,"name":"树","id":"e98","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":721.6,"y":118.3,"r":5.3,"name":"树","id":"e99","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":832.9,"y":483.6,"r":4.6,"name":"树","id":"e100","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":961.6,"y":718.9,"r":4.4,"name":"树","id":"e101","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":972.6,"y":429.3,"r":3.8,"name":"树","id":"e102","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":964.3,"y":898.7,"r":5.7,"name":"树","id":"e103","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":781.2,"y":180.9,"r":3.8,"name":"树","id":"e104","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":868.4,"y":743.2,"r":4.2,"name":"树","id":"e105","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":765.0,"y":71.3,"r":4.6,"name":"树","id":"e106","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":902.0,"y":905.8,"r":4.7,"name":"树","id":"e107","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":942.4,"y":602.5,"r":4.6,"name":"树","id":"e108","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":993.0,"y":79.3,"r":4.4,"name":"树","id":"e109","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":865.9,"y":104.0,"r":5.8,"name":"树","id":"e110","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":961.1,"y":312.1,"r":5.5,"name":"树","id":"e111","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":920.9,"y":923.5,"r":5.1,"name":"树","id":"e112","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":922.2,"y":213.9,"r":5.7,"name":"树","id":"e113","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":902.9,"y":808.5,"r":5.5,"name":"树","id":"e114","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":786.2,"y":920.6,"r":5.3,"name":"树","id":"e115","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":867.9,"y":399.5,"r":4.4,"name":"树","id":"e116","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":806.7,"y":584.6,"r":5.4,"name":"树","id":"e117","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":881.1,"y":215.1,"r":5.6,"name":"树","id":"e118","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":747.1,"y":583.4,"r":5.4,"name":"树","id":"e119","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":976.5,"y":792.1,"r":5.7,"name":"树","id":"e120","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":775.4,"y":894.4,"r":3.9,"name":"树","id":"e121","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":750.2,"y":483.4,"r":5.7,"name":"树","id":"e122","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":900.6,"y":503.5,"r":3.9,"name":"树","id":"e123","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":864.7,"y":830.3,"r":4.9,"name":"树","id":"e124","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":896.5,"y":402.0,"r":4.5,"name":"树","id":"e125","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":808.2,"y":506.5,"r":4.1,"name":"树","id":"e126","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":769.2,"y":596.5,"r":4.5,"name":"树","id":"e127","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":972.7,"y":926.8,"r":6.1,"name":"树","id":"e128","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":814.2,"y":487.0,"r":4.4,"name":"树","id":"e129","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":923.7,"y":96.5,"r":5.7,"name":"树","id":"e130","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":746.0,"y":772.2,"r":5.0,"name":"树","id":"e131","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":803.9,"y":360.7,"r":5.8,"name":"树","id":"e132","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":899.2,"y":571.9,"r":4.0,"name":"树","id":"e133","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":724.7,"y":572.3,"r":5.4,"name":"树","id":"e134","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":994.9,"y":657.5,"r":4.9,"name":"树","id":"e135","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":748.1,"y":298.9,"r":4.1,"name":"树","id":"e136","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":930.4,"y":835.3,"r":6.0,"name":"树","id":"e137","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":919.6,"y":69.9,"r":4.4,"name":"树","id":"e138","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":783.4,"y":217.4,"r":5.7,"name":"树","id":"e139","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":946.9,"y":801.1,"r":5.5,"name":"树","id":"e140","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":742.1,"y":871.0,"r":5.1,"name":"树","id":"e141","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":869.9,"y":946.1,"r":5.9,"name":"树","id":"e142","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":775.3,"y":616.9,"r":5.1,"name":"树","id":"e143","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":941.9,"y":691.8,"r":5.7,"name":"树","id":"e144","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":958.5,"y":327.2,"r":5.1,"name":"树","id":"e145","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":913.0,"y":857.6,"r":4.4,"name":"树","id":"e146","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":908.2,"y":354.4,"r":3.9,"name":"树","id":"e147","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":723.4,"y":590.2,"r":4.5,"name":"树","id":"e148","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":948.4,"y":865.1,"r":5.8,"name":"树","id":"e149","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":770.6,"y":650.2,"r":5.3,"name":"树","id":"e150","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":831.0,"y":833.1,"r":3.9,"name":"树","id":"e151","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":719.7,"y":604.4,"r":4.0,"name":"树","id":"e152","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":977.7,"y":540.2,"r":4.4,"name":"树","id":"e153","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":941.0,"y":944.0,"r":4.6,"name":"树","id":"e154","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":985.7,"y":670.5,"r":6.1,"name":"树","id":"e155","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":767.7,"y":796.5,"r":4.9,"name":"树","id":"e156","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":960.1,"y":263.4,"r":5.8,"name":"树","id":"e157","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":956.4,"y":936.3,"r":6.0,"name":"树","id":"e158","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":749.0,"y":522.9,"r":5.5,"name":"树","id":"e159","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":762.5,"y":824.3,"r":5.3,"name":"树","id":"e160","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":742.6,"y":64.3,"r":5.6,"name":"树","id":"e161","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":803.3,"y":777.8,"r":4.3,"name":"树","id":"e162","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":801.4,"y":449.7,"r":6.1,"name":"树","id":"e163","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":808.7,"y":869.5,"r":5.5,"name":"树","id":"e164","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":928.3,"y":82.2,"r":4.7,"name":"树","id":"e165","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":883.4,"y":558.0,"r":5.6,"name":"树","id":"e166","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":822.3,"y":870.4,"r":5.8,"name":"树","id":"e167","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":940.0,"y":184.9,"r":5.5,"name":"树","id":"e168","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":907.2,"y":168.2,"r":5.1,"name":"树","id":"e169","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":892.0,"y":885.1,"r":4.5,"name":"树","id":"e170","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":815.1,"y":376.8,"r":4.0,"name":"树","id":"e171","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":981.9,"y":895.1,"r":4.7,"name":"树","id":"e172","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":755.3,"y":97.9,"r":5.8,"name":"树","id":"e173","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":913.0,"y":283.6,"r":5.0,"name":"树","id":"e174","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":852.9,"y":537.3,"r":5.6,"name":"树","id":"e175","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":935.3,"y":253.5,"r":5.5,"name":"树","id":"e176","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":808.3,"y":943.9,"r":4.8,"name":"树","id":"e177","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":963.1,"y":552.4,"r":5.1,"name":"树","id":"e178","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":837.2,"y":61.3,"r":6.2,"name":"树","id":"e179","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":970.2,"y":658.0,"r":5.8,"name":"树","id":"e180","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":991.5,"y":620.2,"r":4.3,"name":"树","id":"e181","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":989.3,"y":251.1,"r":5.0,"name":"树","id":"e182","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":801.5,"y":193.9,"r":5.6,"name":"树","id":"e183","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":855.9,"y":388.1,"r":4.8,"name":"树","id":"e184","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":807.4,"y":525.3,"r":5.3,"name":"树","id":"e185","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":991.0,"y":942.8,"r":4.8,"name":"树","id":"e186","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":897.5,"y":742.0,"r":5.2,"name":"树","id":"e187","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":747.2,"y":251.7,"r":6.0,"name":"树","id":"e188","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":776.6,"y":711.1,"r":5.5,"name":"树","id":"e189","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":905.7,"y":765.4,"r":4.3,"name":"树","id":"e190","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":777.8,"y":783.0,"r":5.4,"name":"树","id":"e191","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":786.5,"y":280.1,"r":4.3,"name":"树","id":"e192","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":969.2,"y":528.0,"r":5.3,"name":"树","id":"e193","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":787.0,"y":571.5,"r":5.8,"name":"树","id":"e194","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":807.8,"y":423.5,"r":5.6,"name":"树","id":"e195","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":850.2,"y":765.0,"r":4.7,"name":"树","id":"e196","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":733.2,"y":261.1,"r":6.1,"name":"树","id":"e197","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":730.7,"y":657.5,"r":5.9,"name":"树","id":"e198","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":984.3,"y":194.1,"r":5.2,"name":"树","id":"e199","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":776.6,"y":936.3,"r":6.2,"name":"树","id":"e200","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":791.0,"y":496.2,"r":5.3,"name":"树","id":"e201","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":958.3,"y":167.4,"r":4.7,"name":"树","id":"e202","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":734.4,"y":111.8,"r":4.8,"name":"树","id":"e203","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":993.4,"y":783.8,"r":3.9,"name":"树","id":"e204","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":995.0,"y":402.3,"r":5.0,"name":"树","id":"e205","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":919.0,"y":237.4,"r":4.0,"name":"树","id":"e206","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":899.7,"y":335.6,"r":5.6,"name":"树","id":"e207","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":991.7,"y":880.1,"r":4.4,"name":"树","id":"e208","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":844.1,"y":870.1,"r":5.8,"name":"树","id":"e209","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":876.7,"y":852.8,"r":5.4,"name":"树","id":"e210","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":900.8,"y":619.5,"r":5.3,"name":"树","id":"e211","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":746.6,"y":198.4,"r":4.4,"name":"树","id":"e212","visible":true,"locked":false},{"type":"symbol","kind":"pine","x":936.1,"y":676.9,"r":4.0,"name":"树","id":"e213","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":746.5,"y":431.6,"r":4.6,"name":"树","id":"e214","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":759.8,"y":411.8,"r":4.7,"name":"树","id":"e215","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":755.2,"y":599.0,"r":5.0,"name":"树","id":"e216","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":873.3,"y":539.6,"r":5.1,"name":"树","id":"e217","visible":true,"locked":false},{"type":"symbol","kind":"tree","x":780.8,"y":469.9,"r":5.4,"name":"树","id":"e218","visible":true,"locked":false},{"type":"road","pts":[[224,84],[224,956]],"width":22,"fill":"#ecdcb8","edge":"#9c8456","mask":"#efe9d8","maskOn":true,"smooth":false,"name":"穿过田野的泥土路","id":"e219","visible":true,"locked":false},{"type":"road","pts":[[-12,956],[250,956],[300,959],[350,982],[400,1009],[470,1044],[560,1066],[660,1082],[760,1094],[880,1099],[1012,1094]],"width":32,"fill":"#ecdcb8","edge":"#9c8456","mask":"#efe9d8","maskOn":true,"smooth":false,"name":"从小山坡那边过来的泥土公路","id":"e220","visible":true,"locked":false},{"type":"road","pts":[[503,754],[503,854],[505,954],[505,1052]],"width":16,"fill":"#ecdcb8","edge":"#9c8456","mask":"#efe9d8","maskOn":true,"smooth":false,"name":"村道","id":"e221","visible":true,"locked":false},{"type":"road","pts":[[424,502],[320,504],[226,502]],"width":9,"fill":"#ecdcb8","edge":"#9c8456","mask":"#efe9d8","maskOn":true,"smooth":false,"name":"田间小路","id":"e222","visible":true,"locked":false},{"type":"poly","kind":"water","pts":[[378,337],[398,354],[403,394],[400,434],[396,472],[382,486],[366,478],[356,444],[353,394],[358,354]],"fill":"#b9d8e0","stroke":"#4a8aa0","sw":1.6,"dash":"","smooth":true,"op":1,"decor":"waves","name":"池塘","id":"e223","visible":true,"locked":false},{"type":"poly","kind":"stone","pts":[[400,410],[408,410],[408,415],[400,415]],"fill":"#d6cdb8","stroke":"#6b6352","sw":0.8,"dash":"","smooth":false,"op":1,"decor":"","name":"洗衣石板","id":"e224","visible":true,"locked":false},{"type":"poly","kind":"stone","pts":[[400,418],[408,418],[408,423],[400,423]],"fill":"#d6cdb8","stroke":"#6b6352","sw":0.8,"dash":"","smooth":false,"op":1,"decor":"","name":"洗衣石板","id":"e225","visible":true,"locked":false},{"type":"poly","kind":"water","pts":[[66,1022],[140,1012],[240,1010],[330,1020],[392,1039],[420,1094],[418,1154],[400,1224],[360,1279],[306,1316],[214,1340],[120,1338],[70,1322],[56,1254],[52,1154],[56,1074]],"fill":"#b9d8e0","stroke":"#4a8aa0","sw":1.8,"dash":"","smooth":true,"op":1,"decor":"waves","name":"堰塘","id":"e226","visible":true,"locked":false},{"type":"line","kind":"dam","pts":[[420,1094],[418,1154],[400,1224],[360,1279],[306,1316],[214,1340]],"stroke":"#9a875f","sw":7,"dash":"","smooth":true,"arrow":"","name":"堰堤","id":"e227","visible":true,"locked":false},{"type":"line","kind":"dam","pts":[[420,1094],[418,1154],[400,1224],[360,1279],[306,1316],[214,1340]],"stroke":"#6b5a3a","sw":1.2,"dash":"","smooth":true,"arrow":"","name":"堰堤边线","id":"e228","visible":true,"locked":false},{"type":"poly","kind":"box","pts":[[412,1122],[428,1122],[428,1134],[412,1134]],"fill":"#efe9d8","stroke":"#6b5a3a","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"溢洪口","id":"e229","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[428,1128],[452,1140],[480,1166],[500,1206]],"stroke":"#5b93a8","sw":2.6,"dash":"","smooth":true,"arrow":"","name":"溢洪沟","id":"e230","visible":true,"locked":false},{"type":"poly","kind":"box","pts":[[244,1006],[256,1006],[256,1016],[244,1016]],"fill":"#5b93a8","stroke":"#2f667a","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"放水口","id":"e231","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[250,1006],[250,984],[246,934],[246,254]],"stroke":"#5b93a8","sw":2.6,"dash":"","smooth":false,"arrow":"","name":"灌溉水沟","id":"e232","visible":true,"locked":false},{"type":"poly","kind":"box","pts":[[242,948],[252,948],[252,964],[242,964]],"fill":"#8a7650","stroke":"#5a4a30","sw":0.8,"dash":"","smooth":false,"op":1,"decor":"","name":"涵管","id":"e233","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[246,222],[262,222]],"stroke":"#5b93a8","sw":1.6,"dash":"","smooth":false,"arrow":"end","name":"进水口","id":"e234","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[246,346],[262,346]],"stroke":"#5b93a8","sw":1.6,"dash":"","smooth":false,"arrow":"end","name":"进水口","id":"e235","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[246,472],[262,472]],"stroke":"#5b93a8","sw":1.6,"dash":"","smooth":false,"arrow":"end","name":"进水口","id":"e236","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[246,599],[262,599]],"stroke":"#5b93a8","sw":1.6,"dash":"","smooth":false,"arrow":"end","name":"进水口","id":"e237","visible":true,"locked":false},{"type":"line","kind":"ditch","pts":[[246,726],[262,726]],"stroke":"#5b93a8","sw":1.6,"dash":"","smooth":false,"arrow":"end","name":"进水口","id":"e238","visible":true,"locked":false},{"type":"poly","kind":"ground","pts":[[415,354],[680,350],[690,384],[688,744],[660,760],[430,760],[414,744]],"fill":"#f2e8d1","stroke":"#a8956f","sw":1.5,"dash":"7 5","smooth":false,"op":1,"decor":"","name":"村界","id":"e239","visible":true,"locked":false},{"type":"poly","kind":"lane","pts":[[420,390],[686,390],[686,404],[420,404]],"fill":"#dccba8","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"北巷","id":"e240","visible":true,"locked":false},{"type":"poly","kind":"lane","pts":[[418,540],[686,540],[686,554],[418,554]],"fill":"#dccba8","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"主巷","id":"e241","visible":true,"locked":false},{"type":"poly","kind":"lane","pts":[[616,404],[626,404],[626,540],[616,540]],"fill":"#dccba8","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"东侧巷","id":"e242","visible":true,"locked":false},{"type":"poly","kind":"lane","pts":[[495,554],[507,554],[507,706],[495,706]],"fill":"#dccba8","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"通南口巷","id":"e243","visible":true,"locked":false},{"type":"poly","kind":"lane","pts":[[500,706],[514,706],[514,760],[500,760]],"fill":"#dccba8","stroke":"","sw":1,"dash":"","smooth":false,"op":1,"decor":"","name":"南口巷","id":"e244","visible":true,"locked":false},{"type":"poly","kind":"yard","pts":[[422,434],[466,434],[466,509],[422,509]],"fill":"#ead9b4","stroke":"#a8956f","sw":1.0,"dash":"4 3","smooth":false,"op":1,"decor":"","name":"晒坝","id":"e245","visible":true,"locked":false},{"type":"house","x":452,"y":354,"w":56,"h":34,"badge":"1","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"1 号民居","id":"e246","visible":true,"locked":false},{"type":"house","x":516,"y":352,"w":56,"h":36,"badge":"2","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"2 号民居","id":"e247","visible":true,"locked":false},{"type":"house","x":580,"y":354,"w":56,"h":34,"badge":"3","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"3 号民居","id":"e248","visible":true,"locked":false},{"type":"house","x":426,"y":556,"w":54,"h":34,"badge":"4","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"4 号民居","id":"e249","visible":true,"locked":false},{"type":"house","x":490,"y":554,"w":56,"h":36,"badge":"5","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"5 号民居","id":"e250","visible":true,"locked":false},{"type":"house","x":556,"y":556,"w":56,"h":34,"badge":"6","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"6 号民居","id":"e251","visible":true,"locked":false},{"type":"house","x":622,"y":554,"w":56,"h":36,"badge":"7","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"7 号民居","id":"e252","visible":true,"locked":false},{"type":"house","x":430,"y":608,"w":58,"h":34,"badge":"8","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"8 号民居","id":"e253","visible":true,"locked":false},{"type":"house","x":498,"y":606,"w":58,"h":36,"badge":"9","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"9 号民居","id":"e254","visible":true,"locked":false},{"type":"house","x":566,"y":608,"w":58,"h":34,"badge":"10","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"10 号民居","id":"e255","visible":true,"locked":false},{"type":"house","x":446,"y":660,"w":60,"h":34,"badge":"11","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"11 号民居","id":"e256","visible":true,"locked":false},{"type":"house","x":516,"y":658,"w":60,"h":36,"badge":"12","fill":"#a58763","stroke":"#4a3a2a","ridge":"auto","name":"12 号民居","id":"e257","visible":true,"locked":false},{"type":"compound","x":466,"y":404,"w":156,"h":135,"gate":"W","wallFill":"#efe2c6","wallStroke":"#3b2c1f","roof":"#7f6247","roofStroke":"#3b2c1f","labels":true,"name":"老宅·三进四合院","id":"e258","visible":true,"locked":false},{"type":"house","x":632,"y":496,"w":24,"h":14,"badge":"","fill":"#b79c79","stroke":"#4a3a2a","ridge":"none","name":"猪圈","id":"e259","visible":true,"locked":false},{"type":"house","x":660,"y":496,"w":22,"h":14,"badge":"","fill":"#b79c79","stroke":"#4a3a2a","ridge":"none","name":"柴房","id":"e260","visible":true,"locked":false},{"type":"symbol","kind":"well","x":447,"y":526,"r":6,"name":"水井","id":"e261","visible":true,"locked":false},{"type":"poly","kind":"plot","pts":[[425,706],[495,706],[495,750],[425,750]],"fill":"#d9e6b8","stroke":"#7f9a55","sw":1.0,"dash":"","smooth":false,"op":1,"decor":"hatch","name":"菜地","hatchColor":"#7f9a55","hatchGap":9,"hatchAngle":0,"hatchDash":"","id":"e262","visible":true,"locked":false},{"type":"poly","kind":"plot","pts":[[514,706],[584,706],[584,750],[514,750]],"fill":"#d9e6b8","stroke":"#7f9a55","sw":1.0,"dash":"","smooth":false,"op":1,"decor":"hatch","name":"菜地","hatchColor":"#7f9a55","hatchGap":9,"hatchAngle":0,"hatchDash":"","id":"e263","visible":true,"locked":false},{"type":"poly","kind":"plot","pts":[[590,706],[660,706],[660,750],[590,750]],"fill":"#d9e6b8","stroke":"#7f9a55","sw":1.0,"dash":"","smooth":false,"op":1,"decor":"hatch","name":"菜地","hatchColor":"#7f9a55","hatchGap":9,"hatchAngle":0,"hatchDash":"","id":"e264","visible":true,"locked":false},{"type":"poly","kind":"plot","pts":[[632,606],[684,606],[684,644],[632,644]],"fill":"#d9e6b8","stroke":"#7f9a55","sw":1.0,"dash":"","smooth":false,"op":1,"decor":"hatch","name":"菜地","hatchColor":"#7f9a55","hatchGap":9.5,"hatchAngle":0,"hatchDash":"","id":"e265","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":644,"y":360,"r":4.2,"name":"竹丛","id":"e266","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":656,"y":370,"r":4.2,"name":"竹丛","id":"e267","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":668,"y":358,"r":4.2,"name":"竹丛","id":"e268","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":676,"y":372,"r":4.2,"name":"竹丛","id":"e269","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":648,"y":380,"r":4.2,"name":"竹丛","id":"e270","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":664,"y":384,"r":4.2,"name":"竹丛","id":"e271","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":640,"y":414,"r":4.2,"name":"竹丛","id":"e272","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":654,"y":424,"r":4.2,"name":"竹丛","id":"e273","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":670,"y":412,"r":4.2,"name":"竹丛","id":"e274","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":680,"y":428,"r":4.2,"name":"竹丛","id":"e275","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":642,"y":440,"r":4.2,"name":"竹丛","id":"e276","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":660,"y":446,"r":4.2,"name":"竹丛","id":"e277","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":676,"y":444,"r":4.2,"name":"竹丛","id":"e278","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":600,"y":670,"r":4.2,"name":"竹丛","id":"e279","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":614,"y":680,"r":4.2,"name":"竹丛","id":"e280","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":630,"y":668,"r":4.2,"name":"竹丛","id":"e281","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":646,"y":678,"r":4.2,"name":"竹丛","id":"e282","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":658,"y":666,"r":4.2,"name":"竹丛","id":"e283","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":604,"y":688,"r":4.2,"name":"竹丛","id":"e284","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":624,"y":690,"r":4.2,"name":"竹丛","id":"e285","visible":true,"locked":false},{"type":"symbol","kind":"bamboo","x":644,"y":688,"r":4.2,"name":"竹丛","id":"e286","visible":true,"locked":false},{"type":"symbol","kind":"banyan","x":428,"y":372,"r":14,"name":"黄葛树","id":"e287","visible":true,"locked":false},{"type":"text","x":90,"y":664,"text":"稻田","size":15,"anchor":"middle","weight":"bold","fill":"#4d5c2e","rot":0,"halo":true,"name":"稻田","id":"e288","visible":true,"locked":false},{"type":"text","x":280,"y":666,"text":"稻田","size":15,"anchor":"middle","weight":"bold","fill":"#4d5c2e","rot":0,"halo":true,"name":"稻田","id":"e289","visible":true,"locked":false},{"type":"text","x":278,"y":796,"text":"冬水田","size":12,"anchor":"middle","weight":"normal","fill":"#3f6b78","rot":0,"halo":true,"name":"冬水田","id":"e290","visible":true,"locked":false},{"type":"text","x":366,"y":540,"text":"秧田","size":12,"anchor":"middle","weight":"normal","fill":"#4d5c2e","rot":0,"halo":true,"name":"秧田","id":"e291","visible":true,"locked":false},{"type":"text","x":204,"y":354,"text":"穿过田野的泥土路","size":12.5,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":-90,"halo":true,"name":"路名","id":"e292","visible":true,"locked":false},{"type":"text","x":256,"y":614,"text":"灌溉水沟","size":11.5,"anchor":"middle","weight":"normal","fill":"#2f667a","rot":-90,"halo":true,"name":"水沟","id":"e293","visible":true,"locked":false},{"type":"text","x":270,"y":936,"text":"涵管","size":10.5,"anchor":"middle","weight":"normal","fill":"#5a4a30","rot":0,"halo":true,"name":"涵管","id":"e294","visible":true,"locked":false},{"type":"text","x":322,"y":496,"text":"田间小路","size":11,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"路名","id":"e295","visible":true,"locked":false},{"type":"text","x":492,"y":904,"text":"村道","size":11.5,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":-90,"halo":true,"name":"路名","id":"e296","visible":true,"locked":false},{"type":"text","x":618,"y":1078,"text":"从小山坡那边过来的泥土公路","size":13,"anchor":"middle","weight":"bold","fill":"#5a4a30","rot":7,"halo":true,"name":"路名","id":"e297","visible":true,"locked":false},{"type":"text","x":378,"y":410,"text":"池塘","size":13,"anchor":"middle","weight":"bold","fill":"#1f4e5f","rot":0,"halo":true,"name":"池塘","id":"e298","visible":true,"locked":false},{"type":"text","x":228,"y":1182,"text":"堰塘","size":23,"anchor":"middle","weight":"bold","fill":"#1f4e5f","rot":0,"halo":true,"name":"堰塘","id":"e299","visible":true,"locked":false},{"type":"text","x":228,"y":1206,"text":"蓄水灌溉 · 养鱼","size":11.5,"anchor":"middle","weight":"normal","fill":"#2f667a","rot":0,"halo":true,"name":"堰塘注","id":"e300","visible":true,"locked":false},{"type":"text","x":432,"y":1274,"text":"堰堤","size":12,"anchor":"middle","weight":"normal","fill":"#5a4a30","rot":0,"halo":true,"name":"堰堤","id":"e301","visible":true,"locked":false},{"type":"text","x":436,"y":1120,"text":"溢洪口","size":11,"anchor":"start","weight":"normal","fill":"#2f667a","rot":0,"halo":true,"name":"溢洪口","id":"e302","visible":true,"locked":false},{"type":"text","x":268,"y":1002,"text":"放水口","size":10.5,"anchor":"middle","weight":"normal","fill":"#2f667a","rot":0,"halo":true,"name":"放水口","id":"e303","visible":true,"locked":false},{"type":"text","x":936,"y":392,"text":"村","size":21,"anchor":"middle","weight":"bold","fill":"#3f5b36","rot":0,"halo":true,"name":"后山","id":"e304","visible":true,"locked":false},{"type":"text","x":936,"y":419,"text":"子","size":21,"anchor":"middle","weight":"bold","fill":"#3f5b36","rot":0,"halo":true,"name":"后山","id":"e305","visible":true,"locked":false},{"type":"text","x":936,"y":446,"text":"后","size":21,"anchor":"middle","weight":"bold","fill":"#3f5b36","rot":0,"halo":true,"name":"后山","id":"e306","visible":true,"locked":false},{"type":"text","x":936,"y":473,"text":"的","size":21,"anchor":"middle","weight":"bold","fill":"#3f5b36","rot":0,"halo":true,"name":"后山","id":"e307","visible":true,"locked":false},{"type":"text","x":936,"y":500,"text":"小","size":21,"anchor":"middle","weight":"bold","fill":"#3f5b36","rot":0,"halo":true,"name":"后山","id":"e308","visible":true,"locked":false},{"type":"text","x":936,"y":527,"text":"山","size":21,"anchor":"middle","weight":"bold","fill":"#3f5b36","rot":0,"halo":true,"name":"后山","id":"e309","visible":true,"locked":false},{"type":"text","x":862,"y":700,"text":"等高线（示意）","size":11.5,"anchor":"middle","weight":"normal","fill":"#3f5b36","rot":0,"halo":true,"name":"等高线","id":"e310","visible":true,"locked":false},{"type":"text","x":824,"y":150,"text":"坡耕地","size":11.5,"anchor":"middle","weight":"normal","fill":"#6b6233","rot":0,"halo":true,"name":"坡耕地","id":"e311","visible":true,"locked":false},{"type":"text","x":850,"y":650,"text":"坡耕地","size":11.5,"anchor":"middle","weight":"normal","fill":"#6b6233","rot":0,"halo":true,"name":"坡耕地","id":"e312","visible":true,"locked":false},{"type":"text","x":806,"y":324,"text":"上山路","size":10.5,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"上山路","id":"e313","visible":true,"locked":false},{"type":"text","x":544,"y":395,"text":"北巷","size":10.5,"anchor":"middle","weight":"normal","fill":"#6b6152","rot":0,"halo":true,"name":"北巷","id":"e314","visible":true,"locked":false},{"type":"text","x":556,"y":551,"text":"主巷","size":10.5,"anchor":"middle","weight":"normal","fill":"#6b6152","rot":0,"halo":true,"name":"主巷","id":"e315","visible":true,"locked":false},{"type":"text","x":444,"y":478,"text":"晒坝","size":12.5,"anchor":"middle","weight":"bold","fill":"#6b5a3a","rot":0,"halo":true,"name":"晒坝","id":"e316","visible":true,"locked":false},{"type":"text","x":444,"y":494,"text":"（晒谷）","size":10,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"晒坝注","id":"e317","visible":true,"locked":false},{"type":"text","x":438,"y":523,"text":"水井","size":11,"anchor":"end","weight":"normal","fill":"#2f667a","rot":0,"halo":true,"name":"水井","id":"e318","visible":true,"locked":false},{"type":"text","x":428,"y":348,"text":"黄葛树","size":11,"anchor":"middle","weight":"normal","fill":"#3a5f34","rot":0,"halo":true,"name":"黄葛树","id":"e319","visible":true,"locked":false},{"type":"text","x":655,"y":466,"text":"三进四合院","size":12.5,"anchor":"middle","weight":"bold","fill":"#3b2c1f","rot":0,"halo":true,"name":"老宅","id":"e320","visible":true,"locked":false},{"type":"text","x":655,"y":482,"text":"（老宅）","size":11,"anchor":"middle","weight":"normal","fill":"#3b2c1f","rot":0,"halo":true,"name":"老宅注","id":"e321","visible":true,"locked":false},{"type":"text","x":456,"y":452,"text":"大门","size":10.5,"anchor":"middle","weight":"normal","fill":"#3b2c1f","rot":0,"halo":true,"name":"大门","id":"e322","visible":true,"locked":false},{"type":"text","x":644,"y":522,"text":"猪圈","size":9.5,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"猪圈","id":"e323","visible":true,"locked":false},{"type":"text","x":671,"y":522,"text":"柴房","size":9.5,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"柴房","id":"e324","visible":true,"locked":false},{"type":"text","x":660,"y":398,"text":"竹林","size":11,"anchor":"middle","weight":"normal","fill":"#3f6b38","rot":0,"halo":true,"name":"竹林","id":"e325","visible":true,"locked":false},{"type":"text","x":628,"y":710,"text":"竹林","size":11,"anchor":"middle","weight":"normal","fill":"#3f6b38","rot":0,"halo":true,"name":"竹林","id":"e326","visible":true,"locked":false},{"type":"text","x":460,"y":754,"text":"菜地","size":11,"anchor":"middle","weight":"normal","fill":"#4d6a2e","rot":0,"halo":true,"name":"菜地","id":"e327","visible":true,"locked":false},{"type":"text","x":658,"y":652,"text":"菜地","size":10.5,"anchor":"middle","weight":"normal","fill":"#4d6a2e","rot":0,"halo":true,"name":"菜地","id":"e328","visible":true,"locked":false},{"type":"text","x":503,"y":772,"text":"南口","size":10.5,"anchor":"middle","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"南口","id":"e329","visible":true,"locked":false},{"type":"text","x":404,"y":494,"text":"村口","size":10.5,"anchor":"end","weight":"normal","fill":"#6b5a3a","rot":0,"halo":true,"name":"村口","id":"e330","visible":true,"locked":false},{"type":"legend","x":598,"y":1130,"scale":1.0,"title":"图例","items":[["field","稻田 / 田块"],["ridge","田埂"],["road","泥土路 / 泥土公路"],["lane","村道 / 田埂路"],["water","池塘 / 堰塘"],["ditch","灌溉水沟 / 溢洪沟"],["old","老宅（三进四合院）"],["house","民居（编号 1–12）"],["yard","院墙 / 天井 / 晒坝"],["veg","菜地 / 坡耕地"],["tree","树木 / 竹林"],["cont","山体等高线（示意）"]],"notes":["① 图面未标方向、未按比例，细化稿只沿用草图的空间关系。","② 老宅按“背山面田”推定为坐东朝西，门厅→天井→堂屋→","    天井→后堂；院墙、厢房、天井为示意。","③ 12 户民居的排布、晒坝、水井、竹林、菜地为示意。","④ 田块划分、灌溉水沟、堰堤与溢洪口位置为示意。","⑤ 山体等高线、坡耕地为示意，未含实测高程。"],"name":"图例与说明","id":"e331","visible":true,"locked":false},{"type":"text","x":22,"y":37,"text":"故乡小村平面图（细化稿）","size":23,"anchor":"start","weight":"bold","fill":"#2e2a24","rot":0,"halo":false,"name":"标题","id":"e332","visible":true,"locked":false},{"type":"text","x":980,"y":36,"text":"丘陵 · 由三进四合院扩建 · 十余户 · 示意，未按比例","size":12.5,"anchor":"end","weight":"normal","fill":"#6b6152","rot":0,"halo":false,"name":"副标题","id":"e333","visible":true,"locked":false}]};
+</script>
+<script>
+(function(){
+'use strict';
+window.onerror = function(msg, src, line, col){ var b=document.getElementById('err'); b.style.display='block'; b.textContent='脚本错误：'+msg+' (行 '+line+')'; };
+
+var FONT = "'Microsoft YaHei','PingFang SC','Hiragino Sans GB','Noto Sans CJK SC',sans-serif";
+var KEY = 'village_plan_editor_v1';
+var $ = function(id){ return document.getElementById(id); };
+var svg=$('svg'), vp=$('viewport'), gScene=$('scene'), gUnder=$('under'), gOver=$('overlay');
+
+/* ============================== 数据定义 ============================== */
+var DEF = {
+  poly:{kind:'field',fill:'#dfe7c4',stroke:'#8f8562',sw:1.1,dash:'',smooth:false,op:1,decor:'',hatchColor:'#7f9a55',hatchGap:9,hatchAngle:0,hatchDash:'',gate:'',gatePos:0.5,gateW:24},
+  line:{kind:'ridge',stroke:'#8f8562',sw:1.5,dash:'',smooth:false,arrow:''},
+  road:{width:22,fill:'#ecdcb8',edge:'#9c8456',mask:'#efe9d8',maskOn:true,smooth:false},
+  house:{fill:'#a58763',stroke:'#4a3a2a',ridge:'auto',badge:'',label:''},
+  symbol:{kind:'tree',r:5,fill:'#7fa56a',stroke:'#466d3f'},
+  text:{text:'文字',size:13,anchor:'middle',weight:'normal',fill:'#2e2a24',rot:0,halo:true},
+  compound:{gate:'W',wallFill:'#efe2c6',wallStroke:'#3b2c1f',roof:'#7f6247',roofStroke:'#3b2c1f',labels:true},
+  legend:{scale:1,title:'图例',items:[],notes:[]}
+};
+var TYPE_LABEL={poly:'多边形',line:'线',road:'道路',house:'房屋',symbol:'符号',text:'文字',compound:'四合院',legend:'图例'};
+var KIND_LABEL={poly:{field:'田块',water:'水面',hill:'山体',plot:'菜地',yard:'院墙',court:'天井',ground:'底色',lane:'巷道',box:'框',stone:'石板',custom:'多边形'},
+  line:{ridge:'田埂',contour:'等高线',ditch:'水沟',path:'小径',dam:'堰堤'},
+  symbol:{tree:'树',pine:'柏树',bamboo:'竹丛',banyan:'黄葛树',well:'水井',dot:'点'}};
+var SYM_STYLE={tree:['#7fa56a','#466d3f'],pine:['#5d8759','#33553a'],bamboo:['#a5c47c','#5f8048'],
+  banyan:['#6f9a5c','#3a5f34'],well:['#cfe1e4','#3f6b78'],dot:['#3b2c1f','#3b2c1f']};
+
+var PRESETS = {
+  poly:[
+    {id:'field',label:'田块',v:{kind:'field',fill:'#dfe7c4',stroke:'#8f8562',sw:1.1,dash:'',decor:'',smooth:false}},
+    {id:'winter',label:'冬水田',v:{kind:'field',fill:'#cfe1d8',stroke:'#7f9f95',sw:1.1,dash:'',decor:'waves',smooth:false}},
+    {id:'water',label:'水面',v:{kind:'water',fill:'#b9d8e0',stroke:'#4a8aa0',sw:1.6,dash:'',decor:'waves',smooth:true}},
+    {id:'hill',label:'山体',v:{kind:'hill',fill:'#cddbb8',stroke:'#6f8f5c',sw:1.6,dash:'',decor:'',smooth:false}},
+    {id:'plot',label:'菜地/坡耕地',v:{kind:'plot',fill:'#d9e6b8',stroke:'#7f9a55',sw:1,dash:'',decor:'hatch',hatchColor:'#7f9a55',hatchGap:9,hatchAngle:0,hatchDash:''}},
+    {id:'yard',label:'院墙/晒坝',v:{kind:'yard',fill:'#ead9b4',stroke:'#a8956f',sw:1,dash:'4 3',decor:'',smooth:false}},
+    {id:'court',label:'天井',v:{kind:'court',fill:'#f8f0dc',stroke:'#b7a382',sw:0.9,dash:'',decor:'',smooth:false}},
+    {id:'ground',label:'村界/底色',v:{kind:'ground',fill:'#f2e8d1',stroke:'#a8956f',sw:1.5,dash:'7 5',decor:'',smooth:false}},
+    {id:'lane',label:'巷道',v:{kind:'lane',fill:'#dccba8',stroke:'',sw:0,dash:'',decor:'',smooth:false}},
+    {id:'box',label:'框/石板',v:{kind:'box',fill:'#efe9d8',stroke:'#6b5a3a',sw:1,dash:'',decor:'',smooth:false}}
+  ],
+  line:[
+    {id:'ridge',label:'田埂',v:{kind:'ridge',stroke:'#8f8562',sw:1.5,dash:'',smooth:false,arrow:''}},
+    {id:'contour',label:'等高线',v:{kind:'contour',stroke:'#6f8f5c',sw:1.2,dash:'',smooth:true,arrow:''}},
+    {id:'ditch',label:'水沟',v:{kind:'ditch',stroke:'#5b93a8',sw:2.6,dash:'',smooth:false,arrow:''}},
+    {id:'path',label:'山路/小径',v:{kind:'path',stroke:'#8a6f4a',sw:2.4,dash:'5 4',smooth:true,arrow:''}},
+    {id:'dam',label:'堰堤',v:{kind:'dam',stroke:'#9a875f',sw:7,dash:'',smooth:true,arrow:''}}
+  ],
+  road:[
+    {id:'highway',label:'泥土公路',v:{width:32}},
+    {id:'fieldroad',label:'田间泥土路',v:{width:22}},
+    {id:'village',label:'村道',v:{width:16}},
+    {id:'ridgepath',label:'田埂路',v:{width:9}}
+  ],
+  symbol:[
+    {id:'tree',label:'树',v:{kind:'tree',r:5,fill:'#7fa56a',stroke:'#466d3f'}},
+    {id:'pine',label:'柏/松',v:{kind:'pine',r:5,fill:'#5d8759',stroke:'#33553a'}},
+    {id:'bamboo',label:'竹丛',v:{kind:'bamboo',r:4.2,fill:'#a5c47c',stroke:'#5f8048'}},
+    {id:'banyan',label:'黄葛树',v:{kind:'banyan',r:14,fill:'#6f9a5c',stroke:'#3a5f34'}},
+    {id:'well',label:'水井',v:{kind:'well',r:6,fill:'#cfe1e4',stroke:'#3f6b78'}},
+    {id:'dot',label:'点',v:{kind:'dot',r:2.2,fill:'#3b2c1f',stroke:'#3b2c1f'}}
+  ]
+};
+
+var TOOLS=[
+  {id:'select',label:'选择',ic:'↖',key:'V',hint:'点击选中，拖动移动；Shift 或 Ctrl+点击增量多选（再点一次取消）；空白处拖动框选，框选要把图元整个框住才算选中，按住 Shift/Ctrl 框选是叠加到已选；双击线段加顶点；右键顶点删除；双击编组图元进入编组单独编辑；Alt+点击可穿透选中被遮住的图元（反复点循环）'},
+  {id:'pan',label:'抓手',ic:'✥',key:'H',hint:'拖动平移画布；滚轮缩放（任何工具下按住空格也能平移）'},
+  {id:'house',label:'房屋',ic:'▭',hint:'拖出一个矩形；建好后可在右侧改屋脊方向、编号和屋内名称；选中多栋可"围合成院"'},
+  {id:'compound',label:'四合院',ic:'▦',hint:'拖出四合院范围；建好后可在右侧改大门朝向，或点"拆解为可编辑图元"拆成独立房屋'},
+  {id:'rect',label:'矩形',ic:'▯',hint:'拖出矩形（院墙、晒坝、巷道等，用左侧预设决定样式）'},
+  {id:'poly',label:'多边形',ic:'⬠',hint:'单击逐点绘制，双击或回车结束，Esc 取消；点回起点可闭合'},
+  {id:'line',label:'线',ic:'╱',hint:'单击逐点绘制，双击或回车结束，Esc 取消（田埂、等高线、水沟）'},
+  {id:'road',label:'道路',ic:'⌇',hint:'单击逐点绘制，双击或回车结束，Esc 取消'},
+  {id:'symbol',label:'树/竹/井',ic:'♣',hint:'单击放置；按住 Shift 可连续放置'},
+  {id:'text',label:'文字',ic:'T',hint:'单击放置文字，然后在右侧改内容'},
+  {id:'legend',label:'图例',ic:'▤',hint:'单击放置图例；图例项和说明可在右侧编辑'}
+];
+
+var SCHEMA={
+  poly:[['name','text','名称'],['kind','select','类别',[['field','田块'],['water','水面'],['hill','山体'],['plot','菜地/坡耕地'],['yard','院墙/晒坝'],['court','天井'],['ground','村界/底色'],['lane','巷道'],['box','框'],['stone','石板'],['custom','自定义']]],
+    ['fill','color','填充'],['stroke','color','描边'],['sw','num','线宽',0,20,0.1],['dash','text','虚线(如 5 4)'],['op','num','透明度',0,1,0.05],
+    ['smooth','bool','曲线平滑'],['decor','select','装饰',[['','无'],['waves','水波纹'],['hatch','斜线']]],
+    ['hatchColor','color','斜线颜色'],['hatchGap','num','斜线间距',3,60,1],['hatchAngle','num','斜线角度',-90,90,5],['hatchDash','text','斜线虚线'],
+    ['gate','select','大门朝向',[['','无'],['W','西（左）'],['E','东（右）'],['N','北（上）'],['S','南（下）']]],
+    ['gatePos','num','门位置(0-1)',0,1,0.05],['gateW','num','门宽',6,80,1]],
+  line:[['name','text','名称'],['kind','select','类别',[['ridge','田埂'],['contour','等高线'],['ditch','水沟'],['path','山路/小径'],['dam','堰堤']]],
+    ['stroke','color','颜色'],['sw','num','线宽',0,20,0.1],['dash','text','虚线'],['smooth','bool','曲线平滑'],['arrow','select','箭头',[['','无'],['end','终点']]]],
+  road:[['name','text','名称'],['width','num','路宽',2,80,1],['fill','color','路面'],['edge','color','边线'],['maskOn','bool','路肩遮罩'],['mask','color','路肩色'],['smooth','bool','曲线平滑']],
+  house:[['name','text','名称'],['fill','color','屋顶色'],['stroke','color','描边'],['ridge','select','屋脊',[['auto','自动'],['h','横'],['v','竖'],['none','无']]],['badge','text','编号'],['label','text','屋内名称']],
+  symbol:[['name','text','名称'],['kind','select','种类',[['tree','树'],['pine','柏/松'],['bamboo','竹丛'],['banyan','黄葛树'],['well','水井'],['dot','点']]],
+    ['r','num','大小',1,40,0.5],['fill','color','填充'],['stroke','color','描边']],
+  text:[['name','text','名称'],['text','text','内容'],['size','num','字号',6,60,0.5],['fill','color','颜色'],['weight','select','字重',[['normal','常规'],['bold','加粗']]],
+    ['anchor','select','对齐',[['start','左'],['middle','中'],['end','右']]],['rot','num','旋转',-180,180,1],['halo','bool','白色描边']],
+  compound:[['name','text','名称'],['gate','select','大门朝向',[['W','西（左）'],['E','东（右）'],['N','北（上）'],['S','南（下）']]],
+    ['wallFill','color','院内底色'],['wallStroke','color','院墙线'],['roof','color','屋顶色'],['roofStroke','color','屋顶描边'],['labels','bool','显示标注']],
+  legend:[['name','text','名称'],['scale','num','缩放',0.3,3,0.05],['title','text','标题'],['items','area','图例项（色块|文字）'],['notes','area','说明（每行一条）']]
+};
+var LEGEND_SWATCH=[['field','田块'],['ridge','田埂'],['road','道路'],['lane','巷道'],['water','水面'],['ditch','水沟'],
+  ['old','老宅'],['house','民居'],['yard','院墙/天井'],['veg','菜地'],['tree','树/竹'],['cont','等高线'],['dam','堰堤'],['stone','石板'],['well','水井']];
+/* 条件字段：只在满足条件时才在属性面板出现 */
+var COND={'poly.gate':{kind:'yard'},'poly.gatePos':{kind:'yard'},'poly.gateW':{kind:'yard'},
+  'poly.hatchColor':{decor:'hatch'},'poly.hatchGap':{decor:'hatch'},'poly.hatchAngle':{decor:'hatch'},'poly.hatchDash':{decor:'hatch'}};
+function fieldShown(e,k){ var c=COND[e.type+'.'+k]; if(!c) return true; for(var p in c) if(e[p]!==c[p]) return false; return true; }
+
+/* ============================== 状态 ============================== */
+var scene=null, sel=[], tool='select', preset={poly:'field',line:'ridge',road:'fieldroad',symbol:'tree'};
+var view={x:0,y:0,k:1}, drag=null, draft=null, spaceDown=false, insideGroup=null;
+var hist=[], hi=-1, uid=1000;
+var gridOn=true, gridSize=10, mergeRoads=true, clipboard=null;
+
+/* ============================== 工具函数 ============================== */
+function n1(v){ return Math.round(v*10)/10; }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function byId(id){ for(var i=0;i<scene.elements.length;i++) if(scene.elements[i].id===id) return scene.elements[i]; return null; }
+function defName(e){ var m=KIND_LABEL[e.type]; return (m&&m[e.kind])||TYPE_LABEL[e.type]||e.type; }
+function snap(v){ return gridOn ? Math.round(v/gridSize)*gridSize : n1(v); }
+function toast(msg){ var t=$('toast'); t.textContent=msg; t.style.opacity=1; clearTimeout(t._h); t._h=setTimeout(function(){ t.style.opacity=0; },2200); }
+function download(data, name, mime){
+  var blob = data instanceof Blob ? data : new Blob([data],{type:mime||'text/plain;charset=utf-8'});
+  var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },500);
+}
+function inPoly(x,y,pts){ var c=false,n=pts.length; for(var i=0;i<n;i++){ var a=pts[i],b=pts[(i+1)%n];
+  if((a[1]>y)!==(b[1]>y) && x < (b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) c=!c; } return c; }
+function proj(p,a,b){ var dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy;
+  var t = L===0?0:Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.y-a[1])*dy)/L));
+  return {d:Math.hypot(p.x-(a[0]+t*dx), p.y-(a[1]+t*dy)), t:t}; }
+
+/* ============================== 渲染（纯函数，DOM 与导出共用） ============================== */
+function pathD(pts, closed, smooth){
+  var n=pts.length, i, d;
+  if(!n) return '';
+  if(!smooth || n<3){
+    d='M'+n1(pts[0][0])+','+n1(pts[0][1]);
+    for(i=1;i<n;i++) d+=' L'+n1(pts[i][0])+','+n1(pts[i][1]);
+    return closed? d+' Z' : d;
+  }
+  if(closed){
+    d='M'+n1((pts[n-1][0]+pts[0][0])/2)+','+n1((pts[n-1][1]+pts[0][1])/2);
+    for(i=0;i<n;i++){ var p=pts[i], q=pts[(i+1)%n];
+      d+=' Q'+n1(p[0])+','+n1(p[1])+' '+n1((p[0]+q[0])/2)+','+n1((p[1]+q[1])/2); }
+    return d+' Z';
+  }
+  d='M'+n1(pts[0][0])+','+n1(pts[0][1]);
+  for(i=1;i<n-1;i++){ var a=pts[i], b=pts[i+1];
+    d+=' Q'+n1(a[0])+','+n1(a[1])+' '+n1((a[0]+b[0])/2)+','+n1((a[1]+b[1])/2); }
+  return d+' L'+n1(pts[n-1][0])+','+n1(pts[n-1][1]);
+}
+function wave(x,y,n,w){ var d='M'+n1(x)+','+n1(y); for(var i=0;i<n;i++) d+=' q'+n1(w/2)+',-3 '+w+',0 t'+w+',0';
+  return '<path d="'+d+'" fill="none" stroke="#5b93a8" stroke-width="1" stroke-linecap="round"/>'; }
+function wavesIn(pts){
+  var minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9,i;
+  for(i=0;i<pts.length;i++){ minx=Math.min(minx,pts[i][0]); maxx=Math.max(maxx,pts[i][0]); miny=Math.min(miny,pts[i][1]); maxy=Math.max(maxy,pts[i][1]); }
+  var out=[], row=0, gapX=76, gapY=52;
+  for(var y=miny+gapY*0.6; y<maxy; y+=gapY, row++){
+    for(var x=minx+14+(row%2?gapX*0.5:0); x<maxx; x+=gapX){
+      if(inPoly(x+10,y,pts) && inPoly(x,y,pts) && inPoly(x+20,y,pts)) out.push([x,y]);
+    }
+  }
+  return out;
+}
+function hatchLines(pts, ang, gap){
+  var minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9,i;
+  for(i=0;i<pts.length;i++){ minx=Math.min(minx,pts[i][0]); maxx=Math.max(maxx,pts[i][0]); miny=Math.min(miny,pts[i][1]); maxy=Math.max(maxy,pts[i][1]); }
+  var cx=(minx+maxx)/2, cy=(miny+maxy)/2, R=Math.hypot(maxx-minx,maxy-miny)/2+1;
+  var a=ang*Math.PI/180, dx=Math.cos(a), dy=Math.sin(a), nx=-dy, ny=dx, segs=[];
+  for(var t=-R; t<=R; t+=gap){
+    var ox=cx+nx*t, oy=cy+ny*t, hits=[];
+    for(i=0;i<pts.length;i++){
+      var p=pts[i], q=pts[(i+1)%pts.length];
+      var x1=p[0]-ox, y1=p[1]-oy, x2=q[0]-ox, y2=q[1]-oy;
+      var d1=x1*nx+y1*ny, d2=x2*nx+y2*ny;
+      if((d1>0)!==(d2>0) && d1!==d2){ var u=d1/(d1-d2); hits.push((x1*dx+y1*dy)+u*((x2*dx+y2*dy)-(x1*dx+y1*dy))); }
+    }
+    hits.sort(function(m,k){ return m-k; });
+    for(i=0;i+1<hits.length;i+=2) segs.push([[ox+dx*hits[i],oy+dy*hits[i]],[ox+dx*hits[i+1],oy+dy*hits[i+1]]]);
+  }
+  return segs;
+}
+function arrowHead(p,q,size,color){
+  var a=Math.atan2(q[1]-p[1],q[0]-p[0]), x=q[0], y=q[1];
+  var bx=x-size*Math.cos(a), by=y-size*Math.sin(a), hw=size*0.6;
+  var p1=[bx-hw*Math.sin(a), by+hw*Math.cos(a)], p2=[bx+hw*Math.sin(a), by-hw*Math.cos(a)];
+  return '<polygon points="'+n1(x)+','+n1(y)+' '+n1(p1[0])+','+n1(p1[1])+' '+n1(p2[0])+','+n1(p2[1])+'" fill="'+color+'"/>';
+}
+function rsvg(x,y,w,h,fill,stroke,sw,dash,op){
+  return '<rect x="'+n1(x)+'" y="'+n1(y)+'" width="'+n1(w)+'" height="'+n1(h)+'" fill="'+(fill||'none')+'" stroke="'+(stroke||'none')+'" stroke-width="'+(sw||0)+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+(op<1?' opacity="'+op+'"':'')+'/>';
+}
+function tsvg(x,y,s,size,anchor,weight,fill,rot,halo){
+  return '<text x="'+n1(x)+'" y="'+n1(y)+'" font-size="'+size+'" text-anchor="'+(anchor||'middle')+'" font-weight="'+(weight||'normal')+'" fill="'+(fill||'#2e2a24')+'"'+
+    (halo?' paint-order="stroke" stroke="#ffffff" stroke-opacity="0.82" stroke-width="3" stroke-linejoin="round"':'')+
+    (rot?' transform="rotate('+rot+' '+n1(x)+' '+n1(y)+')"':'')+'>'+esc(s)+'</text>';
+}
+
+function gateSVG(b, e){
+  var g=e.gate, pos=(e.gatePos===undefined?0.5:e.gatePos), horiz=(g==='W'||g==='E');
+  var gw=Math.min(e.gateW||24, (horiz? b.h : b.w)*0.8), col=e.stroke||'#3b2c1f', s='', x, y, w, h;
+  if(g==='W'){ x=b.x-3; y=b.y+b.h*pos-gw/2; w=8; h=gw; }
+  else if(g==='E'){ x=b.x+b.w-5; y=b.y+b.h*pos-gw/2; w=8; h=gw; }
+  else if(g==='N'){ x=b.x+b.w*pos-gw/2; y=b.y-3; w=gw; h=8; }
+  else { x=b.x+b.w*pos-gw/2; y=b.y+b.h-5; w=gw; h=8; }
+  s+=rsvg(x,y,w,h,'#f8f0dc',col,1.0);
+  if(horiz){ s+='<circle cx="'+n1(x+4)+'" cy="'+n1(y)+'" r="2.2" fill="'+col+'"/><circle cx="'+n1(x+4)+'" cy="'+n1(y+h)+'" r="2.2" fill="'+col+'"/>'; }
+  else { s+='<circle cx="'+n1(x)+'" cy="'+n1(y+4)+'" r="2.2" fill="'+col+'"/><circle cx="'+n1(x+w)+'" cy="'+n1(y+4)+'" r="2.2" fill="'+col+'"/>'; }
+  return s;
+}
+function renderPoly(e){
+  var d=pathD(e.pts,true,e.smooth), s='';
+  s+='<path d="'+d+'" fill="'+(e.fill||'none')+'" stroke="'+(e.stroke||'none')+'" stroke-width="'+e.sw+'" stroke-linejoin="round"'+(e.dash?' stroke-dasharray="'+e.dash+'"':'')+(e.op<1?' opacity="'+e.op+'"':'')+'/>';
+  if(e.decor==='waves' && e.fill) s+=wavesIn(e.pts).map(function(p){ return wave(p[0],p[1],3,7); }).join('');
+  else if(e.decor==='hatch'){
+    s+=hatchLines(e.pts, e.hatchAngle||0, e.hatchGap||9).map(function(g){
+      return '<path d="M'+n1(g[0][0])+','+n1(g[0][1])+' L'+n1(g[1][0])+','+n1(g[1][1])+'" stroke="'+(e.hatchColor||'#7f9a55')+'" stroke-width="0.8"'+(e.hatchDash?' stroke-dasharray="'+e.hatchDash+'"':'')+'/>';
+    }).join('');
+  }
+  if(e.kind==='yard' && e.gate) s+=gateSVG(ptsBox(e.pts,0), e);
+  return s;
+}
+function renderLine(e){
+  var d=pathD(e.pts,false,e.smooth), s='';
+  s+='<path d="'+d+'" fill="none" stroke="'+(e.stroke||'#000')+'" stroke-width="'+e.sw+'" stroke-linecap="round" stroke-linejoin="round"'+(e.dash?' stroke-dasharray="'+e.dash+'"':'')+'/>';
+  s+='<path d="'+d+'" fill="none" stroke="transparent" stroke-width="'+Math.max(10,e.sw+8)+'" pointer-events="stroke"/>';
+  if(e.arrow==='end' && e.pts.length>1) s+=arrowHead(e.pts[e.pts.length-2], e.pts[e.pts.length-1], 5, e.stroke||'#000');
+  return s;
+}
+function roadParts(e){
+  var d=pathD(e.pts,false,e.smooth), w=e.width, cap=' stroke-linecap="round" stroke-linejoin="round"';
+  return {
+    mask: e.maskOn? '<path d="'+d+'" fill="none" stroke="'+e.mask+'" stroke-width="'+(w+16)+'"'+cap+'/>' : '',
+    edge: '<path d="'+d+'" fill="none" stroke="'+e.edge+'" stroke-width="'+(w+5)+'"'+cap+'/>',
+    fill: '<path d="'+d+'" fill="none" stroke="'+e.fill+'" stroke-width="'+w+'"'+cap+'/>',
+    hit: '<path d="'+d+'" fill="none" stroke="transparent" stroke-width="'+Math.max(12,w+8)+'"'+cap+' pointer-events="stroke"/>'
+  };
+}
+function renderRoad(e){ var p=roadParts(e); return p.mask+p.edge+p.fill+p.hit; }
+/* 屋内名称会压住屋脊线：按文字占位在屋脊线上留一段缺口 */
+function labelExtent(s, fs, rotated){
+  var L=0; s=String(s||'');
+  for(var i=0;i<s.length;i++) L += s.charCodeAt(i)>255 ? fs : fs*0.55;
+  return rotated ? {w:fs, h:L} : {w:L, h:fs};
+}
+function ridgeD(x0,y0,x1,y1,horiz,cx,cy,gap){
+  if(!(gap>0)) return 'M'+n1(x0)+','+n1(y0)+' L'+n1(x1)+','+n1(y1);
+  var g=gap/2, d='';
+  if(horiz){
+    var a=Math.min(x1,cx-g), b=Math.max(x0,cx+g);
+    if(a>x0) d+='M'+n1(x0)+','+n1(y0)+' L'+n1(a)+','+n1(y0);
+    if(b<x1) d+=(d?' ':'')+'M'+n1(b)+','+n1(y0)+' L'+n1(x1)+','+n1(y1);
+  } else {
+    var a2=Math.min(y1,cy-g), b2=Math.max(y0,cy+g);
+    if(a2>y0) d+='M'+n1(x0)+','+n1(y0)+' L'+n1(x0)+','+n1(a2);
+    if(b2<y1) d+=(d?' ':'')+'M'+n1(x0)+','+n1(b2)+' L'+n1(x1)+','+n1(y1);
+  }
+  return d;
+}
+function renderHouse(e){
+  var s=rsvg(e.x,e.y,e.w,e.h,e.fill,e.stroke,1.2), r=e.ridge;
+  if(r==='auto') r = e.w>=e.h ? 'h' : 'v';
+  var cx=e.x+e.w/2, cy=e.y+e.h/2, hasLabel=(e.label!=='' && e.label!==undefined);
+  var fs=0, rot=(e.w<e.h?-90:0), gap=0;
+  if(hasLabel){
+    fs=Math.min(11.5, Math.max(8, Math.min(e.w,e.h)*0.5));
+    var ext=labelExtent(e.label, fs, rot!==0);
+    gap=((r==='h')? ext.w : ext.h)+4;
+  }
+  if(r==='h') s+='<path d="'+ridgeD(e.x+4,e.y+e.h/2,e.x+e.w-4,e.y+e.h/2,true,cx,cy,gap)+'" stroke="'+e.stroke+'" stroke-width="1"/>';
+  else if(r==='v') s+='<path d="'+ridgeD(e.x+e.w/2,e.y+4,e.x+e.w/2,e.y+e.h-4,false,cx,cy,gap)+'" stroke="'+e.stroke+'" stroke-width="1"/>';
+  if(hasLabel) s+=tsvg(cx,cy+fs*0.35,e.label,fs,'middle','normal','#f6f1e4',rot,false);
+  if(e.badge!=='' && e.badge!==undefined){
+    var bx=hasLabel? e.x+9 : cx, by=hasLabel? e.y+9 : cy;
+    s+='<circle cx="'+n1(bx)+'" cy="'+n1(by)+'" r="8" fill="#f6f1e4" stroke="#2e2a24" stroke-width="0.9"/>';
+    s+=tsvg(bx,by+3.6,e.badge,10.5,'middle','bold','#2e2a24',0,false);
+  }
+  return s;
+}
+function renderSymbol(e){
+  var r=e.r, f=e.fill, st=e.stroke, s='';
+  if(e.kind==='tree') s+='<circle cx="'+n1(e.x)+'" cy="'+n1(e.y)+'" r="'+r+'" fill="'+f+'" stroke="'+st+'" stroke-width="0.8"/>';
+  else if(e.kind==='pine') s+='<path d="M'+n1(e.x)+','+n1(e.y-r)+' L'+n1(e.x+r*0.8)+','+n1(e.y+r*0.7)+' L'+n1(e.x-r*0.8)+','+n1(e.y+r*0.7)+' Z" fill="'+f+'" stroke="'+st+'" stroke-width="0.8" stroke-linejoin="round"/>';
+  else if(e.kind==='bamboo'){ var k=r/4.2;
+    [[-3.2,0,4.2],[3.2,-1.2,4.2],[0,3.2,3.8]].forEach(function(o){ s+='<circle cx="'+n1(e.x+o[0]*k)+'" cy="'+n1(e.y+o[1]*k)+'" r="'+n1(o[2]*k)+'" fill="'+f+'" stroke="'+st+'" stroke-width="0.7"/>'; }); }
+  else if(e.kind==='banyan'){ s+='<circle cx="'+n1(e.x)+'" cy="'+n1(e.y)+'" r="'+r+'" fill="'+f+'" stroke="'+st+'" stroke-width="1.3"/>';
+    s+='<circle cx="'+n1(e.x-r*0.29)+'" cy="'+n1(e.y-r*0.29)+'" r="'+n1(r*0.43)+'" fill="#8bb374"/>'; }
+  else if(e.kind==='well'){ s+='<circle cx="'+n1(e.x)+'" cy="'+n1(e.y)+'" r="'+r+'" fill="'+f+'" stroke="'+st+'" stroke-width="1.4"/>';
+    s+='<circle cx="'+n1(e.x)+'" cy="'+n1(e.y)+'" r="'+n1(r*0.33)+'" fill="'+st+'"/>'; }
+  else s+='<circle cx="'+n1(e.x)+'" cy="'+n1(e.y)+'" r="'+r+'" fill="'+f+'" stroke="'+st+'" stroke-width="0.8"/>';
+  return s;
+}
+function renderText(e){ return tsvg(e.x,e.y,e.text,e.size,e.anchor,e.weight,e.fill,e.rot,e.halo); }
+
+/* 四合院布局：渲染与“拆解成可编辑图元”共用同一份几何，保证拆出来的房屋和模板长得一样 */
+function compoundParts(e){
+  var x=e.x,y=e.y,w=e.w,h=e.h,g=e.gate||'W', horiz=(g==='W'||g==='E');
+  var L=horiz?w:h, T=horiz?h:w;
+  function box(u0,u1,v0,v1){
+    var a0=u0*L,a1=u1*L,b0=v0*T,b1=v1*T;
+    if(g==='W') return [x+a0,y+b0,x+a1,y+b1];
+    if(g==='E') return [x+w-a1,y+b0,x+w-a0,y+b1];
+    if(g==='N') return [x+b0,y+a0,x+b1,y+a1];
+    return [x+b0,y+h-a1,x+b1,y+h-a0];
+  }
+  var m=0.0128, b=[0.141,0.1538,0.2564,0.1795,0.2436];   /* 门厅 / 天井一 / 堂屋 / 天井二 / 后堂 */
+  var u0=m, u1=u0+b[0], u2=u1+b[1], u3=u2+b[2], u4=u3+b[3], u5=u4+b[4];
+  var mv=0.0148, sv=0.163, v0=mv, v1=v0+sv, v2=v1+0.6444, v3=v2+sv;
+  var c1=box(u1,u2,v1,v2), c2=box(u3,u4,v1,v2);
+  var halls=[[u0,u1,v0,v3,'门厅',false],[u2,u3,v0,v3,'堂屋',false],[u4,u5,v0,v3,'后堂',false],
+             [u1,u2,v0,v1,'厢房',true],[u1,u2,v2,v3,'厢房',true],[u3,u4,v0,v1,'厢房',true],[u3,u4,v2,v3,'厢房',true]];
+  return { x:x, y:y, w:w, h:h, gate:g, horiz:horiz, T:T,
+    courts:[{x:c1[0],y:c1[1],w:c1[2]-c1[0],h:c1[3]-c1[1]},{x:c2[0],y:c2[1],w:c2[2]-c2[0],h:c2[3]-c2[1]}],
+    halls:halls.map(function(H){ var r=box(H[0],H[1],H[2],H[3]);
+      return {x:r[0],y:r[1],w:r[2]-r[0],h:r[3]-r[1],name:H[4],side:H[5]}; }) };
+}
+function renderCompound(e){
+  var P=compoundParts(e), x=P.x, y=P.y, w=P.w, h=P.h, g=P.gate, horiz=P.horiz, T=P.T;
+  var s=rsvg(x,y,w,h,e.wallFill,e.wallStroke,2.2), i;
+  for(i=0;i<P.courts.length;i++){ var c=P.courts[i]; s+=rsvg(c.x,c.y,c.w,c.h,'#f8f0dc','#b7a382',0.9); }
+  P.halls.forEach(function(H){
+    var b0=H.x, b1=H.y, b2=H.x+H.w, b3=H.y+H.h, bw=H.w, bh=H.h, main=H.side, cx=(b0+b2)/2, cy=(b1+b3)/2;
+    s+=rsvg(b0,b1,bw,bh,e.roof,e.roofStroke,1.2);
+    var dir = main ? (horiz?'h':'v') : (horiz?'v':'h');
+    var fsz = main?10:11.5, rot = main ? (horiz?0:-90) : (horiz?-90:0);
+    var gap = e.labels ? (((dir==='h')? labelExtent(H.name,fsz,rot!==0).w : labelExtent(H.name,fsz,rot!==0).h)+4) : 0;
+    if(dir==='h') s+='<path d="'+ridgeD(b0+4,b1+bh/2,b2-4,b1+bh/2,true,cx,cy,gap)+'" stroke="'+e.roofStroke+'" stroke-width="'+(main?1:1.1)+'"/>';
+    else s+='<path d="'+ridgeD(b0+bw/2,b1+4,b0+bw/2,b3-4,false,cx,cy,gap)+'" stroke="'+e.roofStroke+'" stroke-width="'+(main?1:1.1)+'"/>';
+    if(e.labels){ if(main) s+=tsvg(cx,cy+3.5,H.name,10,'middle','normal','#f6f1e4',rot,false);
+                 else s+=tsvg(cx,cy+4,H.name,11.5,'middle','normal','#f6f1e4',rot,false); }
+  });
+  if(e.labels){
+    for(i=0;i<P.courts.length;i++){ var ct=P.courts[i]; s+=tsvg(ct.x+ct.w/2,ct.y+ct.h/2+4,'天井',11,'middle','normal','#6b5a3a',0,false); }
+  }
+  var gw=Math.min(24, T*0.18), gx, gy, gw2, gh2;
+  if(g==='W'){ gx=x-3; gy=y+T/2-gw/2; gw2=8; gh2=gw; }
+  else if(g==='E'){ gx=x+w-5; gy=y+T/2-gw/2; gw2=8; gh2=gw; }
+  else if(g==='N'){ gx=x+T/2-gw/2; gy=y-3; gw2=gw; gh2=8; }
+  else { gx=x+T/2-gw/2; gy=y+h-5; gw2=gw; gh2=8; }
+  s+=rsvg(gx,gy,gw2,gh2,'#f8f0dc',e.wallStroke,1.0);
+  if(horiz){ s+='<circle cx="'+n1(gx+4)+'" cy="'+n1(gy)+'" r="2.2" fill="'+e.wallStroke+'"/>';
+             s+='<circle cx="'+n1(gx+4)+'" cy="'+n1(gy+gh2)+'" r="2.2" fill="'+e.wallStroke+'"/>'; }
+  else { s+='<circle cx="'+n1(gx)+'" cy="'+n1(gy+4)+'" r="2.2" fill="'+e.wallStroke+'"/>';
+         s+='<circle cx="'+n1(gx+gw2)+'" cy="'+n1(gy+4)+'" r="2.2" fill="'+e.wallStroke+'"/>'; }
+  return s;
+}
+function legendMetrics(e){
+  var n=(e.items||[]).length, m=(e.notes||[]).length;
+  var rows=Math.min(6,n), cols=Math.max(1,Math.ceil(n/6));
+  var base=44+rows*23+6;
+  return {rows:rows, cols:cols, base:base, w:(cols>2? 16+cols*192 : 392), h:base+40+Math.max(0,m-1)*18.5+16};
+}
+function legendSize(e){ var k=e.scale||1, mt=legendMetrics(e); return {w:mt.w*k, h:mt.h*k}; }
+function legendSwatch(kind,x,y){
+  switch(kind){
+    case 'field': return rsvg(x,y-10,26,13,'#dfe7c4','#8f8562',1.1);
+    case 'ridge': return '<path d="M'+x+','+(y-3)+' L'+(x+26)+','+(y-3)+'" stroke="#8f8562" stroke-width="1.6"/>';
+    case 'road': return rsvg(x,y-10,26,13,'#ecdcb8','#9c8456',1.2);
+    case 'lane': return rsvg(x,y-9,26,11,'#dccba8','#9c8456',0.8);
+    case 'water': return rsvg(x,y-10,26,13,'#b9d8e0','#4a8aa0',1.2);
+    case 'ditch': return '<path d="M'+x+','+(y-3)+' L'+(x+26)+','+(y-3)+'" stroke="#5b93a8" stroke-width="2.6"/>';
+    case 'old': return rsvg(x,y-10,26,13,'#7f6247','#3b2c1f',1.2);
+    case 'house': return rsvg(x,y-10,26,13,'#a58763','#4a3a2a',1.2);
+    case 'yard': return rsvg(x,y-10,26,13,'#f8f0dc','#3b2c1f',1.2);
+    case 'veg': return rsvg(x,y-10,26,13,'#d9e6b8','#7f9a55',1.0);
+    case 'tree': return '<circle cx="'+(x+7)+'" cy="'+(y-4)+'" r="5" fill="#7fa56a" stroke="#466d3f" stroke-width="0.8"/>'+
+      '<circle cx="'+(x+16)+'" cy="'+(y-5)+'" r="4.2" fill="#a5c47c" stroke="#5f8048" stroke-width="0.7"/>'+
+      '<circle cx="'+(x+22)+'" cy="'+(y-6)+'" r="4.2" fill="#a5c47c" stroke="#5f8048" stroke-width="0.7"/>';
+    case 'cont': return rsvg(x,y-10,26,13,'#cddbb8','#6f8f5c',1.0)+'<path d="M'+(x+3)+','+(y-6)+' L'+(x+23)+','+(y-2)+'" stroke="#6f8f5c" stroke-width="1"/>';
+    case 'dam': return '<path d="M'+x+','+(y-3)+' L'+(x+26)+','+(y-3)+'" stroke="#9a875f" stroke-width="7"/>';
+    case 'stone': return rsvg(x,y-10,26,13,'#d6cdb8','#6b6352',0.8);
+    case 'well': return '<circle cx="'+(x+13)+'" cy="'+(y-4)+'" r="6" fill="#cfe1e4" stroke="#3f6b78" stroke-width="1.4"/>'+
+      '<circle cx="'+(x+13)+'" cy="'+(y-4)+'" r="2" fill="#3f6b78"/>';
+  }
+  return rsvg(x,y-10,26,13,'#eee','#999',1);
+}
+function renderLegend(e){
+  var k=e.scale||1, mt=legendMetrics(e), s='';
+  s+='<g transform="translate('+n1(e.x)+','+n1(e.y)+') scale('+k+')">';
+  s+=rsvg(0,0,mt.w,mt.h,'#fbf7ec','#b3a78c',1.2);
+  s+=tsvg(14,24,e.title||'图例',14,'start','bold','#2e2a24',0,false);
+  (e.items||[]).forEach(function(it,i){
+    var col=Math.floor(i/6), row=i%6, x=16+col*192, y=44+row*23;
+    s+=legendSwatch(it[0],x,y);
+    s+=tsvg(x+34,y+1,it[1],11.5,'start','normal','#2e2a24',0,false);
+  });
+  s+='<path d="M12,'+mt.base+' L'+(mt.w-12)+','+mt.base+'" stroke="#b3a78c" stroke-width="1"/>';
+  s+=tsvg(14,mt.base+20,'说明',13.5,'start','bold','#2e2a24',0,false);
+  (e.notes||[]).forEach(function(t,i){ s+=tsvg(14,mt.base+40+i*18.5,t,11,'start','normal','#4a4438',0,false); });
+  return s+'</g>';
+}
+function elSVG(e){
+  switch(e.type){
+    case 'poly': return renderPoly(e);
+    case 'line': return renderLine(e);
+    case 'road': return renderRoad(e);
+    case 'house': return renderHouse(e);
+    case 'symbol': return renderSymbol(e);
+    case 'text': return renderText(e);
+    case 'compound': return renderCompound(e);
+    case 'legend': return renderLegend(e);
+  }
+  return '';
+}
+function sceneBodySVG(){
+  var els=scene.elements.filter(function(e){ return e.visible; });
+  function plain(){ return els.map(function(e){ return '<g data-id="'+e.id+'">'+elSVG(e)+'</g>'; }).join(''); }
+  if(!mergeRoads) return plain();
+  var roads=els.filter(function(e){ return e.type==='road'; });
+  if(roads.length<2) return plain();
+  /* 所有道路的路面合并成一层（保证路口连通），放在第一条道路的 z；
+     命中层单独放在整个场景最顶层：路被房屋/晒坝/文字盖住时也一定点得中路。
+     想选被路压住的东西，用 Alt+点击穿透。 */
+  var parts=roads.map(roadParts), roadIds={}, firstIdx=-1, i;
+  roads.forEach(function(r){ roadIds[r.id]=1; });
+  for(i=0;i<els.length;i++) if(roadIds[els[i].id]){ firstIdx=i; break; }
+  var visual='<g data-id="'+roads[0].id+'">'+parts.map(function(p){return p.mask;}).join('')+parts.map(function(p){return p.edge;}).join('')+parts.map(function(p){return p.fill;}).join('')+'</g>';
+  var hits=roads.map(function(r,j){ return '<g data-id="'+r.id+'">'+parts[j].hit+'</g>'; }).join('');
+  var out='';
+  els.forEach(function(e,idx){
+    if(roadIds[e.id]){ if(idx===firstIdx) out+=visual; }
+    else out+='<g data-id="'+e.id+'">'+elSVG(e)+'</g>';
+  });
+  return out+hits;
+}
+function renderUnder(){
+  var s='<rect x="0" y="0" width="'+scene.w+'" height="'+scene.h+'" fill="'+scene.bg+'"/>';
+  if(scene.image && scene.imageHref){
+    s+='<image href="'+scene.imageHref+'" x="'+scene.image.x+'" y="'+scene.image.y+'" width="'+scene.image.w+'" height="'+scene.image.h+'" opacity="'+scene.image.opacity+'" pointer-events="none"/>';
+  }
+  gUnder.innerHTML=s;
+  $('clipRect').setAttribute('width',scene.w); $('clipRect').setAttribute('height',scene.h);
+}
+function renderAll(){ gScene.innerHTML=sceneBodySVG(); renderUnder(); renderOverlay(); }
+function updateEl(e){
+  if(e.type==='road' && mergeRoads){ renderAll(); return; }
+  var node=gScene.querySelector('[data-id="'+e.id+'"]');
+  if(!node){ renderAll(); return; }
+  if(!e.visible){ node.remove(); return; }
+  node.innerHTML=elSVG(e);
+}
+
+/* ============================== 几何 ============================== */
+function ptsBox(pts,pad){
+  var minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;
+  for(var i=0;i<pts.length;i++){ minx=Math.min(minx,pts[i][0]); maxx=Math.max(maxx,pts[i][0]); miny=Math.min(miny,pts[i][1]); maxy=Math.max(maxy,pts[i][1]); }
+  return {x:minx-pad,y:miny-pad,w:maxx-minx+2*pad,h:maxy-miny+2*pad};
+}
+function textW(e){ var w=0, s=String(e.text||''); for(var i=0;i<s.length;i++) w += s.charCodeAt(i)>255 ? e.size : e.size*0.55; return w; }
+function bboxOf(e){
+  switch(e.type){
+    case 'poly': return ptsBox(e.pts, e.sw/2);
+    case 'line': return ptsBox(e.pts, Math.max(2,e.sw/2));
+    case 'road': return ptsBox(e.pts, e.width/2+3);
+    case 'house': case 'compound': return {x:e.x,y:e.y,w:e.w,h:e.h};
+    case 'legend': var s=legendSize(e); return {x:e.x,y:e.y,w:s.w,h:s.h};
+    case 'symbol': return {x:e.x-e.r,y:e.y-e.r,w:e.r*2,h:e.r*2};
+    case 'text': {
+      var w=textW(e), h=e.size*1.25, x0 = e.anchor==='middle'? -w/2 : (e.anchor==='end'? -w : 0), y0=-e.size*0.95;
+      var c=[[x0,y0],[x0+w,y0],[x0+w,y0+h],[x0,y0+h]], a=(e.rot||0)*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a);
+      var pts=c.map(function(p){ return [e.x+p[0]*ca-p[1]*sa, e.y+p[0]*sa+p[1]*ca]; });
+      return ptsBox(pts,2);
+    }
+  }
+  return {x:0,y:0,w:0,h:0};
+}
+function handle(x,y,tag){ var s=7/view.k; return '<rect data-h="'+tag+'" x="'+(x-s/2)+'" y="'+(y-s/2)+'" width="'+s+'" height="'+s+'" fill="#fff" stroke="#3d6b52" stroke-width="'+(1.2/view.k)+'" pointer-events="all" style="cursor:crosshair"/>'; }
+function handlesSVG(e){
+  var s='', i, b=bboxOf(e);
+  if(e.type==='poly'||e.type==='line'||e.type==='road'){
+    for(i=0;i<e.pts.length;i++) s+=handle(e.pts[i][0],e.pts[i][1],'v:'+i);
+  } else if(e.type==='house'||e.type==='compound'){
+    var xs=[b.x,b.x+b.w/2,b.x+b.w], ys=[b.y,b.y+b.h/2,b.y+b.h], tx=['w','','e'], ty=['n','','s'];
+    for(i=0;i<3;i++) for(var j=0;j<3;j++){ if(i===1&&j===1) continue; s+=handle(xs[i],ys[j],ty[j]+tx[i]); }
+  } else if(e.type==='legend'){
+    s+=handle(b.x+b.w,b.y+b.h,'se');
+  }
+  return s;
+}
+/* 画布右下角/右边/下边的拖拽手柄：拖动直接改纸面大小（原点固定在 0,0，所以只往右/下扩） */
+function canvasHandlesSVG(){
+  var u=1/view.k, s=10*u, w=scene.w, h=scene.h, out='';
+  function hd(x,y,tag,cur,tip){
+    return '<rect data-ch="'+tag+'" x="'+(x-s/2)+'" y="'+(y-s/2)+'" width="'+s+'" height="'+s+'" rx="'+(2*u)+'" fill="#3d6b52" stroke="#fff" stroke-width="'+(1.4*u)+'" pointer-events="all" style="cursor:'+cur+'"><title>'+tip+'</title></rect>';
+  }
+  out+='<path d="M'+n1(w)+',0 L'+n1(w)+','+n1(h)+' L0,'+n1(h)+'" fill="none" stroke="#3d6b52" stroke-width="'+(1.2*u)+'" stroke-dasharray="'+(6*u)+' '+(4*u)+'" opacity="0.5" pointer-events="none"/>';
+  out+=hd(w,h/2,'e','ew-resize','拖动调整画布宽度');
+  out+=hd(w/2,h,'s','ns-resize','拖动调整画布高度');
+  out+=hd(w,h,'se','nwse-resize','拖动调整画布大小');
+  return out;
+}
+function syncCanvasInputs(){ var a=$('scW'), b=$('scH'); if(a) a.value=scene.w; if(b) b.value=scene.h; }
+function renderOverlay(){
+  var s='', i, u=1/view.k;
+  if(insideGroup){
+    var gb=groupBox(insideGroup);
+    if(gb) s+='<rect x="'+gb.x+'" y="'+gb.y+'" width="'+gb.w+'" height="'+gb.h+'" fill="none" stroke="#b4532a" stroke-width="'+(1.4*u)+'" stroke-dasharray="'+(7*u)+' '+(4*u)+'"/>'+
+      tsvg(gb.x, gb.y-5*u, '编组内 · Esc 退出', 11*u, 'start', 'normal', '#b4532a', 0, false);
+  }
+  for(i=0;i<sel.length;i++){ var e=byId(sel[i]); if(!e||!e.visible) continue; var b=bboxOf(e);
+    s+='<rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" fill="none" stroke="#3d6b52" stroke-width="'+(1.2*u)+'" stroke-dasharray="'+(4*u)+' '+(3*u)+'"/>'; }
+  if(sel.length===1){ var el=byId(sel[0]); if(el&&el.visible&&!el.locked) s+=handlesSVG(el); }
+  if(draft){
+    if(draft.mode==='draw'){
+      var pts=draft.pts.concat([draft.cur]), t=draft.type, pv=PRESETS[t]&&PRESETS[t].filter(function(p){return p.id===preset[t];})[0], v=pv?pv.v:DEF[t];
+      var d=pathD(pts,false,false);
+      s+='<path d="'+d+'" fill="none" stroke="'+(v.stroke||v.edge||'#3d6b52')+'" stroke-width="'+Math.max(1.5,v.sw||v.width||1)+'" stroke-dasharray="'+(5*u)+' '+(3*u)+'" pointer-events="none"/>';
+      for(i=0;i<draft.pts.length;i++) s+='<circle cx="'+draft.pts[i][0]+'" cy="'+draft.pts[i][1]+'" r="'+(3*u)+'" fill="#3d6b52"/>';
+    } else if(draft.mode==='createrect'){
+      var x=Math.min(draft.x0,draft.x1), y=Math.min(draft.y0,draft.y1), w=Math.abs(draft.x1-draft.x0), h=Math.abs(draft.y1-draft.y0);
+      s+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="rgba(61,107,82,.12)" stroke="#3d6b52" stroke-width="'+(1.2*u)+'" stroke-dasharray="'+(5*u)+' '+(3*u)+'"/>';
+    }
+  }
+  if(drag && drag.mode==='marquee'){
+    var mx=Math.min(drag.p0.x,drag.p1.x), my=Math.min(drag.p0.y,drag.p1.y);
+    s+='<rect x="'+mx+'" y="'+my+'" width="'+Math.abs(drag.p1.x-drag.p0.x)+'" height="'+Math.abs(drag.p1.y-drag.p0.y)+'" fill="rgba(61,107,82,.1)" stroke="#3d6b52" stroke-width="'+(1*u)+'"/>';
+  }
+  s+=canvasHandlesSVG();
+  gOver.innerHTML=s;
+}
+
+/* ============================== 视图 ============================== */
+function toScene(ev){
+  var p=svg.createSVGPoint(); p.x=ev.clientX; p.y=ev.clientY;
+  var m=vp.getScreenCTM(); if(!m) return {x:0,y:0};
+  var q=p.matrixTransform(m.inverse()); return {x:q.x,y:q.y};
+}
+function applyView(){ vp.setAttribute('transform','translate('+n1(view.x)+','+n1(view.y)+') scale('+view.k+')');
+  $('zoomLbl').textContent=Math.round(view.k*100)+'%'; renderOverlay(); }
+function zoomAt(cx,cy,k){ var r=svg.getBoundingClientRect(), sx=cx-r.left, sy=cy-r.top;
+  var wx=(sx-view.x)/view.k, wy=(sy-view.y)/view.k; view.k=k; view.x=sx-wx*k; view.y=sy-wy*k; applyView(); }
+function fitView(){
+  var r=svg.getBoundingClientRect(), pad=26;
+  var k=Math.min((r.width-2*pad)/scene.w,(r.height-2*pad)/scene.h);
+  view.k=k; view.x=(r.width-scene.w*k)/2; view.y=(r.height-scene.h*k)/2; applyView();
+}
+
+/* ============================== 编辑操作 ============================== */
+/* id 必须全场景唯一：uid 只是自增计数器，刷新页面后从 localStorage 恢复场景时不会推进，
+   新图元会拿到和已有图元相同的 id → 点新图元却选中老图元（高亮跑到别处）。所以生成时必须查重。 */
+function newId(prefix){
+  var id;
+  do { id=prefix+(uid++); }
+  while(scene && scene.elements.some(function(e){ return e.id===id || e.group===id; }));
+  return id;
+}
+function normalize(sc){
+  if(!sc || !Array.isArray(sc.elements)) throw new Error('不是有效的场景文件');
+  sc.w=+sc.w||1000; sc.h=+sc.h||1400; sc.bg=sc.bg||'#f6f1e4';
+  if(sc.image && sc.image.href){ sc.imageHref=sc.image.href; delete sc.image.href; }
+  if(!sc.image) sc.image=null;
+  var seen={};
+  sc.elements.forEach(function(e){
+    if(!e.id || seen[e.id]){ do { e.id='u'+(uid++); } while(seen[e.id]); }
+    seen[e.id]=1;
+    e.visible = e.visible!==false; e.locked=!!e.locked;
+    if(e.name===undefined) e.name='';
+    if(!e.group) e.group='';
+    var d=DEF[e.type]||{};
+    for(var k in d) if(e[k]===undefined) e[k]=(typeof d[k]==='object')? JSON.parse(JSON.stringify(d[k])) : d[k];
+    if(e.type==='symbol' && !e.fill){ var st=SYM_STYLE[e.kind]||SYM_STYLE.tree; e.fill=st[0]; e.stroke=st[1]; }
+  });
+  return sc;
+}
+function snapshot(){ var o={}; for(var k in scene) if(k!=='imageHref') o[k]=scene[k]; return JSON.stringify(o); }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(scene)); }catch(err){ toast('本地保存失败（可能底图过大），请用“导出JSON”保存'); } }
+function commit(){
+  hist=hist.slice(0,hi+1); hist.push(snapshot()); if(hist.length>60) hist.shift(); hi=hist.length-1;
+  save(); renderLayers(); updateStat();
+}
+function restore(s){ var o=JSON.parse(s), href=scene.imageHref; scene=o; scene.imageHref=href;
+  if(insideGroup && !scene.elements.some(function(e){ return e.group===insideGroup; })) insideGroup=null;
+  sel=sel.filter(function(id){ return byId(id); }); renderAll(); renderLayers(); updateStat(); buildForm(); }
+function undo(){ if(hi<=0){ toast('没有可撤销的操作'); return; } hi--; restore(hist[hi]); save(); }
+function redo(){ if(hi>=hist.length-1){ toast('没有可重做的操作'); return; } hi++; restore(hist[hi]); save(); }
+function setSel(ids){ sel=ids.slice();
+  if(insideGroup && !sel.some(function(id){ var e=byId(id); return e && e.group===insideGroup; })) insideGroup=null;
+  renderOverlay(); renderLayers(); buildForm(); }
+function addEl(e, backToSelect){
+  if(e.type==='road'){
+    /* 新路插到道路层（最后一条已有道路之后），不要丢到最顶层：道路是地面层 */
+    var at=scene.elements.length;
+    for(var i=scene.elements.length-1;i>=0;i--){ if(scene.elements[i].type==='road'){ at=i+1; break; } }
+    scene.elements.splice(at,0,e);
+  } else scene.elements.push(e);
+  sel=[e.id]; insideGroup=null;
+  if(backToSelect) setTool('select');
+  renderAll(); commit(); buildForm();
+  return e;
+}
+function makeEl(type, props){
+  var e={id:newId('u'), type:type, name:'', visible:true, locked:false, group:''};
+  var d=DEF[type]||{}; for(var k in d) e[k]=(typeof d[k]==='object')? JSON.parse(JSON.stringify(d[k])) : d[k];
+  var pv=PRESETS[type]&&PRESETS[type].filter(function(p){ return p.id===preset[type]; })[0];
+  if(pv){ var v=pv.v; for(var k2 in v) e[k2]=v[k2]; }
+  if(props) for(var k3 in props) e[k3]=props[k3];
+  if(!e.name) e.name = pv? pv.label : (TYPE_LABEL[type]||type);
+  return e;
+}
+function translate(e,dx,dy){
+  if(e.type==='poly'||e.type==='line'||e.type==='road'){ e.pts=e.pts.map(function(p){ return [p[0]+dx,p[1]+dy]; }); }
+  else { e.x+=dx; e.y+=dy; }
+}
+function delSel(){
+  if(!sel.length) return;
+  var ids={}; sel.forEach(function(id){ ids[id]=1; });
+  scene.elements=scene.elements.filter(function(e){ return !ids[e.id]; });
+  sel=[]; renderAll(); commit(); buildForm();
+}
+function duplicate(){
+  if(!sel.length) return;
+  var pairs=[], news=[];
+  sel.forEach(function(id){ var e=byId(id); if(!e) return; var c=JSON.parse(JSON.stringify(e)); c.id=newId('u'); c.name=(e.name||defName(e))+' 副本'; translate(c,20,20); pairs.push({from:e,to:c}); news.push(c); });
+  remapGroups(pairs);
+  news.forEach(function(c){ scene.elements.push(c); });
+  sel=news.map(function(c){ return c.id; }); renderAll(); commit(); buildForm();
+}
+function reorder(dir){
+  if(!sel.length) return;
+  var ids={}; sel.forEach(function(id){ ids[id]=1; });
+  var keep=scene.elements.filter(function(e){ return !ids[e.id]; }), moved=scene.elements.filter(function(e){ return ids[e.id]; });
+  if(dir===99) scene.elements=keep.concat(moved);
+  else if(dir===-99) scene.elements=moved.concat(keep);
+  else {
+    var idx=scene.elements.map(function(e){ return ids[e.id]?1:0; });
+    var order=scene.elements.slice(), movedSet=moved.slice();
+    if(dir>0){
+      for(var i=order.length-2;i>=0;i--){ if(ids[order[i].id] && !ids[order[i+1].id]){ var t=order[i]; order[i]=order[i+1]; order[i+1]=t; } }
+    } else {
+      for(var j=1;j<order.length;j++){ if(ids[order[j].id] && !ids[order[j-1].id]){ var t2=order[j]; order[j]=order[j-1]; order[j-1]=t2; } }
+    }
+    scene.elements=order;
+  }
+  renderAll(); commit();
+}
+function nudge(dx,dy){ if(!sel.length) return; sel.forEach(function(id){ var e=byId(id); if(e&&!e.locked) translate(e,dx,dy); }); renderAll(); commit(); }
+
+/* ============================== 编组 / 合院 ============================== */
+function rectPts(x,y,w,h){ return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]; }
+function unionBox(list){
+  var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  list.forEach(function(b){ x0=Math.min(x0,b.x); y0=Math.min(y0,b.y); x1=Math.max(x1,b.x+b.w); y1=Math.max(y1,b.y+b.h); });
+  return {x:x0,y:y0,w:x1-x0,h:y1-y0};
+}
+function groupMembers(gid){ return scene.elements.filter(function(e){ return e.group===gid; }); }
+function groupBox(gid){
+  var ms=groupMembers(gid).filter(function(e){ return e.visible; });
+  return ms.length? unionBox(ms.map(bboxOf)) : null;
+}
+/* 选中扩展：点一个编组图元 = 选整组；已在编组内部时只选单个 */
+function expandSel(ids){
+  var out=[], seen={}, gseen={};
+  ids.forEach(function(id){
+    var e=byId(id); if(!e) return;
+    var g=e.group;
+    if(g && g!==insideGroup){
+      if(gseen[g]) return; gseen[g]=1;
+      scene.elements.forEach(function(x){ if(x.group===g && x.visible && !x.locked && !seen[x.id]){ seen[x.id]=1; out.push(x.id); } });
+    } else if(!seen[id]){ seen[id]=1; out.push(id); }
+  });
+  return out;
+}
+/* 框选：完全覆盖才算选中（bbox 四边都在框内）。编组按整组算——整组都被框住才入选，
+   只框住一部分就整组不选；想只选组里某几个成员，双击进入编组后再框选。 */
+function marqueeHits(x0,y0,x1,y1){
+  var hit=scene.elements.filter(function(e){ if(!e.visible||e.locked) return false; var b=bboxOf(e);
+    return b.x>=x0 && b.x+b.w<=x1 && b.y>=y0 && b.y+b.h<=y1; });
+  var inBox={}; hit.forEach(function(e){ inBox[e.id]=1; });
+  var partial={};
+  hit.forEach(function(e){
+    var g=e.group; if(!g || g===insideGroup || partial[g]) return;
+    var ms=groupMembers(g).filter(function(m){ return m.visible && !m.locked; });
+    if(!ms.every(function(m){ return inBox[m.id]; })) partial[g]=1;
+  });
+  var ng=Object.keys(partial).length;
+  if(ng) toast('有 '+ng+' 个编组只被框住一部分，整组未选中（双击编组可进入后单独框选）');
+  return hit.filter(function(e){ return !(e.group && e.group!==insideGroup && partial[e.group]); });
+}
+function remapGroups(pairs){
+  var gmap={};
+  pairs.forEach(function(p){ var g=p.from.group; if(g && !gmap[g]) gmap[g]=newId('g'); });
+  pairs.forEach(function(p){ if(p.from.group) p.to.group=gmap[p.from.group]; });
+}
+function groupSelection(){
+  if(sel.length<2){ toast('至少选中 2 个对象才能编组'); return; }
+  var gid=newId('g');
+  sel.forEach(function(id){ var e=byId(id); if(e) e.group=gid; });
+  insideGroup=null; renderAll(); commit(); buildForm();
+  toast('已编组 '+sel.length+' 个对象：整体移动，双击可进入单独编辑');
+}
+function ungroupSelection(){
+  var gids={}, n=0;
+  sel.forEach(function(id){ var e=byId(id); if(e&&e.group) gids[e.group]=1; });
+  if(!Object.keys(gids).length){ toast('选中的对象没有编组'); return; }
+  scene.elements.forEach(function(e){ if(e.group && gids[e.group]){ e.group=''; n++; } });
+  insideGroup=null; renderAll(); commit(); buildForm(); toast('已解组 '+n+' 个对象');
+}
+function enterGroup(gid, id){
+  insideGroup=gid;
+  var ms=groupMembers(gid);
+  setSel([id || (ms.length? ms[0].id : '')].filter(Boolean));
+  toast('已进入编组：现在点选的是单个图元，按 Esc 退出');
+}
+function leaveGroup(){
+  var g=insideGroup; insideGroup=null;
+  if(!g) return;
+  var ms=groupMembers(g);
+  if(ms.length) setSel(ms.map(function(e){ return e.id; })); else setSel([]);
+}
+/* 二值矩阵里的最大全空矩形（直方图法） */
+function largestRect(free,R,C){
+  var h=[], best={area:0}, r, c;
+  for(c=0;c<C;c++) h.push(0);
+  for(r=0;r<R;r++){
+    for(c=0;c<C;c++) h[c]= free[r][c] ? h[c]+1 : 0;
+    var st=[];
+    for(c=0;c<=C;c++){
+      var cur = c<C ? h[c] : 0;
+      while(st.length && h[st[st.length-1]]>=cur){
+        var top=st.pop(), hh=h[top], left= st.length? st[st.length-1]+1 : 0, area=hh*(c-left);
+        if(area>best.area) best={area:area, r0:r-hh+1, r1:r, c0:left, c1:c-1};
+      }
+      st.push(c);
+    }
+  }
+  return best;
+}
+/* 选中若干房屋 → 自动围合成院：外圈院墙 + 封闭空地求天井 + 院墙开门 */
+function encloseSelection(){
+  var hs=sel.map(byId).filter(function(e){ return e && e.type==='house' && !e.locked && e.visible; });
+  if(hs.length<2){ toast('请先选中 2 栋以上房屋（Shift/Ctrl+点击多选，或框选把房屋整个框住）'); return; }
+  var pad=6, gapTol=3, step=2, r, c, i, k;
+  var B=unionBox(hs.map(bboxOf));
+  var W={x:B.x-pad, y:B.y-pad, w:B.w+2*pad, h:B.h+2*pad};
+  var C=Math.max(1,Math.ceil(W.w/step)), R=Math.max(1,Math.ceil(W.h/step));
+  var free=[], freeTrue=[], boxes=hs.map(bboxOf);
+  for(r=0;r<R;r++){
+    free.push([]); freeTrue.push([]);
+    for(c=0;c<C;c++){
+      var px=W.x+(c+0.5)*step, py=W.y+(r+0.5)*step, blocked=false, hard=false;
+      for(i=0;i<boxes.length;i++){
+        var b=boxes[i];
+        if(px>b.x && px<b.x+b.w && py>b.y && py<b.y+b.h) hard=true;
+        if(px>b.x-gapTol && px<b.x+b.w+gapTol && py>b.y-gapTol && py<b.y+b.h+gapTol) blocked=true;
+      }
+      free[r].push(!blocked); freeTrue[r].push(!hard);
+    }
+  }
+  /* 空地连通域：贴到外框的不算天井（那是院外空地） */
+  var comp=new Array(R*C), comps=[];
+  for(k=0;k<R*C;k++){
+    var rr=Math.floor(k/C), cc=k%C;
+    if(!free[rr][cc] || comp[k]!==undefined) continue;
+    var id=comps.length, cells=[], st=[k], touch=false; comp[k]=id;
+    while(st.length){
+      var cur=st.pop(), cr=Math.floor(cur/C), cq=cur%C;
+      cells.push(cur);
+      if(cr===0||cq===0||cr===R-1||cq===C-1) touch=true;
+      var nb=[[1,0],[-1,0],[0,1],[0,-1]];
+      for(i=0;i<4;i++){
+        var nr=cr+nb[i][0], nc=cq+nb[i][1];
+        if(nr<0||nc<0||nr>=R||nc>=C) continue;
+        var nk=nr*C+nc;
+        if(free[nr][nc] && comp[nk]===undefined){ comp[nk]=id; st.push(nk); }
+      }
+    }
+    comps.push({id:id, cells:cells, touch:touch});
+  }
+  var courts=[];
+  comps.forEach(function(cp){
+    if(cp.touch) return;
+    var r0=1e9,r1=-1,c0=1e9,c1=-1;
+    cp.cells.forEach(function(k2){ var a=Math.floor(k2/C), b2=k2%C; if(a<r0)r0=a; if(a>r1)r1=a; if(b2<c0)c0=b2; if(b2>c1)c1=b2; });
+    var sub=[];
+    for(r=r0;r<=r1;r++){ sub.push([]); for(c=c0;c<=c1;c++) sub[r-r0].push(comp[r*C+c]===cp.id && freeTrue[r][c]); }
+    var best=largestRect(sub, sub.length, sub[0].length);
+    if(!best.area) return;
+    var rect={x:W.x+best.c0*step, y:W.y+best.r0*step, w:(best.c1-best.c0+1)*step, h:(best.r1-best.r0+1)*step};
+    for(var pass=0;pass<2;pass++) for(i=0;i<boxes.length;i++){
+      var bb=boxes[i];
+      if(!(rect.x<bb.x+bb.w && rect.x+rect.w>bb.x && rect.y<bb.y+bb.h && rect.y+rect.h>bb.y)) continue;
+      var dl=(bb.x+bb.w)-rect.x, dr=(rect.x+rect.w)-bb.x, dt=(bb.y+bb.h)-rect.y, db=(rect.y+rect.h)-bb.y, m=Math.min(dl,dr,dt,db);
+      if(m===dl) rect.x=bb.x+bb.w; else if(m===dr) rect.w=bb.x-rect.x; else if(m===dt) rect.y=bb.y+bb.h; else rect.h=bb.y-rect.y;
+    }
+    if(rect.w*rect.h<200 || rect.w<10 || rect.h<10) return;
+    courts.push({x:rect.x, y:rect.y, w:rect.w, h:rect.h, area:rect.w*rect.h});
+  });
+  courts.sort(function(a,b){ return b.area-a.area; });
+  courts=courts.slice(0,4).sort(function(a,b){ return a.x-b.x || a.y-b.y; });
+  /* 院墙开门：挑最“敞”的那一侧，门开在最长空档的中点 */
+  function openSpan(side){
+    var vert=(side==='W'||side==='E'), lo=vert?W.y:W.x, hi=vert?W.y+W.h:W.x+W.w, segs=[];
+    boxes.forEach(function(b){
+      var near = vert ? (side==='W' ? b.x<=W.x+pad+gapTol+1 : b.x+b.w>=W.x+W.w-pad-gapTol-1)
+                      : (side==='N' ? b.y<=W.y+pad+gapTol+1 : b.y+b.h>=W.y+W.h-pad-gapTol-1);
+      if(near) segs.push(vert? [b.y,b.y+b.h] : [b.x,b.x+b.w]);
+    });
+    segs.sort(function(a,b){ return a[0]-b[0]; });
+    var best=null, cur=lo;
+    segs.forEach(function(s){
+      var a=Math.max(lo,s[0]), b2=Math.min(hi,s[1]);
+      if(b2<=cur) return;
+      if(a>cur && (!best || a-cur>best.len)) best={len:a-cur, mid:(cur+a)/2};
+      cur=Math.max(cur,b2);
+    });
+    if(hi>cur && (!best || hi-cur>best.len)) best={len:hi-cur, mid:(cur+hi)/2};
+    return best;
+  }
+  var gateSide='', gatePos=0.5, gateLen=0;
+  ['W','E','N','S'].forEach(function(sd){
+    var o=openSpan(sd);
+    if(o && o.len>gateLen){ gateLen=o.len; gateSide=sd; var vert=(sd==='W'||sd==='E'); gatePos=(o.mid-(vert?W.y:W.x))/(vert?W.h:W.w); }
+  });
+  if(gateLen<16) gateSide='';
+  var gid=newId('g'), made=[];
+  var wall=makeEl('poly',{pts:rectPts(W.x,W.y,W.w,W.h)});
+  wall.kind='yard'; wall.fill='#efe2c6'; wall.stroke='#3b2c1f'; wall.sw=2.2; wall.dash=''; wall.smooth=false; wall.decor=''; wall.op=1;
+  wall.gate=gateSide; wall.gatePos=Math.max(0.05,Math.min(0.95,gatePos)); wall.gateW=Math.max(6,Math.min(24,gateLen*0.8));
+  wall.name='院墙'; wall.group=gid; made.push(wall);
+  courts.forEach(function(ct,idx){
+    var p=makeEl('poly',{pts:rectPts(ct.x,ct.y,ct.w,ct.h)});
+    p.kind='court'; p.fill='#f8f0dc'; p.stroke='#b7a382'; p.sw=0.9; p.dash=''; p.smooth=false; p.decor=''; p.op=1; p.gate='';
+    p.name='天井'+(courts.length>1? (idx+1) : ''); p.group=gid; made.push(p);
+  });
+  var at=1e9;
+  hs.forEach(function(H){ at=Math.min(at, scene.elements.indexOf(H)); H.group=gid; });
+  if(at<0||at>scene.elements.length) at=0;
+  scene.elements.splice.apply(scene.elements,[at,0].concat(made));
+  insideGroup=null;
+  sel=made.map(function(m){ return m.id; }).concat(hs.map(function(H){ return H.id; }));
+  renderAll(); commit(); buildForm();
+  toast('已围合成院：院墙 1 + 天井 '+courts.length+' + 房屋 '+hs.length+'，已编组（双击图元可单独编辑）');
+}
+/* 四合院模板 → 独立图元（院墙 + 天井 + 房屋 + 文字），并编成一组 */
+function explodeCompound(e){
+  var P=compoundParts(e), gid=newId('g'), out=[], base=e.name||'四合院';
+  var wall=makeEl('poly',{pts:rectPts(P.x,P.y,P.w,P.h)});
+  wall.kind='yard'; wall.fill=e.wallFill; wall.stroke=e.wallStroke; wall.sw=2.2; wall.dash=''; wall.smooth=false; wall.decor=''; wall.op=1;
+  wall.gate=P.gate; wall.gatePos=0.5; wall.gateW=Math.min(24,P.T*0.18);
+  wall.name=base+'·院墙'; wall.group=gid; out.push(wall);
+  P.courts.forEach(function(c,idx){
+    var ct=makeEl('poly',{pts:rectPts(c.x,c.y,c.w,c.h)});
+    ct.kind='court'; ct.fill='#f8f0dc'; ct.stroke='#b7a382'; ct.sw=0.9; ct.dash=''; ct.smooth=false; ct.decor=''; ct.op=1; ct.gate='';
+    ct.name=base+'·天井'+(P.courts.length>1? (idx+1) : ''); ct.group=gid; out.push(ct);
+  });
+  P.halls.forEach(function(H){
+    var hs=makeEl('house',{x:H.x,y:H.y,w:H.w,h:H.h});
+    hs.fill=e.roof; hs.stroke=e.roofStroke; hs.badge='';
+    hs.ridge = H.side ? (P.horiz?'h':'v') : (P.horiz?'v':'h');
+    hs.label = e.labels ? H.name : '';
+    hs.name = base+'·'+H.name; hs.group=gid; out.push(hs);
+  });
+  if(e.labels) P.courts.forEach(function(c){
+    var tx=makeEl('text',{x:c.x+c.w/2, y:c.y+c.h/2+4, text:'天井', size:11, fill:'#6b5a3a', anchor:'middle', weight:'normal', rot:0, halo:false});
+    tx.name=base+'·天井文字'; tx.group=gid; out.push(tx);
+  });
+  var at=scene.elements.indexOf(e);
+  if(at<0) at=scene.elements.length;
+  scene.elements.splice.apply(scene.elements,[at,1].concat(out));
+  return out;
+}
+function explodeSelection(){
+  var cs=sel.map(byId).filter(function(e){ return e && e.type==='compound' && !e.locked; });
+  if(!cs.length){ toast('先选中一个四合院'); return; }
+  var all=[];
+  cs.forEach(function(e){ all=all.concat(explodeCompound(e)); });
+  insideGroup=null;
+  sel=all.map(function(o){ return o.id; });
+  renderAll(); commit(); buildForm();
+  toast('已拆解为 '+all.length+' 个可编辑图元（已编组，双击可进入单独编辑）');
+}
+
+/* ============================== 绘制交互 ============================== */
+function setTool(t){
+  tool=t; draft=null;
+  var btns=document.querySelectorAll('#tools button[data-tool]');
+  for(var i=0;i<btns.length;i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-tool')===t);
+  var T=TOOLS.filter(function(x){ return x.id===t; })[0];
+  $('hint').innerHTML='<b>'+(T?T.label:'')+'</b>：'+(T?T.hint:'');
+  svg.style.cursor = (t==='pan') ? 'grab' : (t==='select' ? 'default' : 'crosshair');
+  renderPresets(); renderOverlay();
+}
+function renderPresets(){
+  var box=$('presets'); if(!box) return;
+  var t = (tool==='rect') ? 'poly' : tool;
+  var list=PRESETS[t];
+  if(!list){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="grp">样式预设</div>'+list.map(function(p){
+    return '<button class="chip'+(preset[t]===p.id?' on':'')+'" data-preset="'+t+':'+p.id+'">'+p.label+'</button>';
+  }).join('');
+}
+function finishDraft(){
+  if(!draft) return;
+  var d=draft; draft=null;
+  var need = d.type==='poly'?3:2;
+  if(d.pts.length>=need){
+    var pts=d.pts.map(function(p){ return [p[0],p[1]]; });
+    addEl(makeEl(d.type,{pts:pts}), true);
+  } else { renderOverlay(); }
+}
+function onDown(ev){
+  if(ev.button===1 || (ev.button===0 && (spaceDown || tool==='pan'))){
+    drag={mode:'pan', sx:ev.clientX, sy:ev.clientY, vx:view.x, vy:view.y}; svg.style.cursor='grabbing'; ev.preventDefault(); return;
+  }
+  if(ev.button!==0) return;
+  var p=toScene(ev), t=ev.target;
+  var ch=t.getAttribute?t.getAttribute('data-ch'):null;
+  if(ch && !draft){ drag={mode:'canvas', ch:ch, p0:p, w0:scene.w, h0:scene.h, changed:false}; ev.preventDefault(); return; }
+  if(tool==='select'){
+    var h=t.getAttribute?t.getAttribute('data-h'):null;
+    if(h && sel.length===1){ var e0=byId(sel[0]); if(e0&&!e0.locked){ drag={mode:'handle', h:h, p0:p, orig:JSON.parse(JSON.stringify(e0))}; return; } }
+    if(ev.altKey){
+      /* Alt+点击：穿透选中被遮挡的图元，反复点就在重叠的图元间循环 */
+      var stack=document.elementsFromPoint(ev.clientX,ev.clientY), ids=[], seen={};
+      stack.forEach(function(n){ var gg=n.closest?n.closest('g[data-id]'):null; if(!gg) return;
+        var id=gg.getAttribute('data-id'); if(seen[id]) return;
+        var el=byId(id); if(el && el.type==='poly' && el.kind==='ground') return;   /* 跳过村界/底色背景层 */
+        seen[id]=1; ids.push(id); });
+      if(ids.length){
+        var cur=(sel.length===1)? sel[0] : null, k=cur? ids.indexOf(cur) : -1;
+        setSel(expandSel([ids[(k+1)%ids.length]]));
+        return;
+      }
+    }
+    var g=t.closest?t.closest('g[data-id]'):null;
+    if(g){
+      var e=byId(g.getAttribute('data-id'));
+      if(!e||e.locked) return;
+      var ids=expandSel([e.id]), allIn=ids.every(function(i){ return sel.indexOf(i)>=0; });
+      if(ev.shiftKey || ev.ctrlKey || ev.metaKey){
+        if(allIn) sel=sel.filter(function(i){ return ids.indexOf(i)<0; });
+        else ids.forEach(function(i){ if(sel.indexOf(i)<0) sel.push(i); });
+        setSel(sel); return;
+      }
+      if(!allIn) setSel(ids);
+      drag={mode:'move', p0:p, orig:sel.map(function(id){ var x=byId(id); return {id:id, copy:JSON.parse(JSON.stringify(x))}; })};
+      return;
+    }
+    var add=ev.shiftKey || ev.ctrlKey || ev.metaKey;
+    if(!add) setSel([]);
+    drag={mode:'marquee', p0:p, p1:p, add:add};
+    return;
+  }
+  var sp=[snap(p.x),snap(p.y)];
+  if(tool==='symbol'){ addEl(makeEl('symbol',{x:sp[0],y:sp[1]}), !ev.shiftKey); return; }
+  if(tool==='text'){ var te=addEl(makeEl('text',{x:sp[0],y:sp[1]}), true); focusTextField(); return; }
+  if(tool==='legend'){ var le=makeEl('legend',{x:sp[0],y:sp[1]}); le.items=JSON.parse(JSON.stringify(DEFAULT_SCENE.elements.filter(function(x){return x.type==='legend';})[0].items));
+    le.notes=JSON.parse(JSON.stringify(DEFAULT_SCENE.elements.filter(function(x){return x.type==='legend';})[0].notes)); addEl(le,true); return; }
+  if(tool==='house'||tool==='compound'||tool==='rect'){ drag={mode:'createrect', type:tool, x0:sp[0], y0:sp[1], x1:sp[0], y1:sp[1]}; return; }
+  if(tool==='poly'||tool==='line'||tool==='road'){
+    if(!draft) draft={mode:'draw', type:tool, pts:[sp], cur:sp};
+    else { var last=draft.pts[draft.pts.length-1];
+      if(Math.hypot(sp[0]-last[0],sp[1]-last[1])>2/view.k) draft.pts.push(sp);
+      draft.cur=sp; }
+    renderOverlay();
+  }
+}
+function onMove(ev){
+  if(drag){
+    var p=toScene(ev);
+    if(drag.mode==='pan'){ view.x=drag.vx+(ev.clientX-drag.sx); view.y=drag.vy+(ev.clientY-drag.sy); applyView(); return; }
+    if(drag.mode==='canvas'){
+      var nw=drag.w0, nh=drag.h0;
+      if(drag.ch.indexOf('e')>=0) nw=Math.max(100, snap(p.x));
+      if(drag.ch.indexOf('s')>=0) nh=Math.max(100, snap(p.y));
+      if(nw!==scene.w || nh!==scene.h){
+        scene.w=nw; scene.h=nh; drag.changed=true;
+        renderUnder(); renderOverlay(); syncCanvasInputs(); updateStat();
+      }
+      return;
+    }
+    if(drag.mode==='move'){
+      var dx=snap(p.x-drag.p0.x), dy=snap(p.y-drag.p0.y);
+      if(dx===drag.dx && dy===drag.dy) return;
+      drag.dx=dx; drag.dy=dy;
+      drag.orig.forEach(function(o){ var e=byId(o.id); if(!e) return; var c=JSON.parse(JSON.stringify(o.copy)); translate(c,dx,dy);
+        for(var k in c) e[k]=c[k]; updateEl(e); });
+      renderOverlay(); return;
+    }
+    if(drag.mode==='handle'){
+      var e2=byId(sel[0]); if(!e2) return;
+      var h=drag.h, o=drag.orig;
+      if(h.indexOf('v:')===0){
+        var i=+h.slice(2); e2.pts[i]=[snap(p.x),snap(p.y)];
+      } else if(h==='se' && e2.type==='legend'){
+        var base=legendSize({scale:1,items:e2.items,notes:e2.notes});
+        e2.scale=Math.max(0.3, Math.min(3, (p.x-e2.x)/base.w));
+      } else {
+        var x0=o.x, y0=o.y, x1=o.x+o.w, y1=o.y+o.h;
+        if(h.indexOf('w')>=0) x0=Math.min(snap(p.x), x1-8);
+        if(h.indexOf('e')>=0) x1=Math.max(snap(p.x), x0+8);
+        if(h.indexOf('n')>=0) y0=Math.min(snap(p.y), y1-8);
+        if(h.indexOf('s')>=0) y1=Math.max(snap(p.y), y0+8);
+        e2.x=x0; e2.y=y0; e2.w=x1-x0; e2.h=y1-y0;
+      }
+      updateEl(e2); renderOverlay(); return;
+    }
+    if(drag.mode==='marquee'){ drag.p1=p; renderOverlay(); return; }
+    if(drag.mode==='createrect'){ drag.x1=snap(p.x); drag.y1=snap(p.y); renderOverlay(); return; }
+  }
+  if(draft && draft.mode==='draw'){ var q=toScene(ev); draft.cur=[snap(q.x),snap(q.y)]; renderOverlay(); }
+}
+function onUp(ev){
+  if(!drag) return;
+  var d=drag; drag=null;
+  if(d.mode==='pan'){ svg.style.cursor=(tool==='pan')?'grab':'default'; return; }
+  if(d.mode==='canvas'){ if(d.changed) commit(); else renderOverlay(); return; }
+  if(d.mode==='move'){ if(d.dx||d.dy){ renderAll(); commit(); } return; }
+  if(d.mode==='handle'){ renderAll(); commit(); return; }
+  if(d.mode==='marquee'){
+    var x0=Math.min(d.p0.x,d.p1.x), y0=Math.min(d.p0.y,d.p1.y), x1=Math.max(d.p0.x,d.p1.x), y1=Math.max(d.p0.y,d.p1.y);
+    if(x1-x0>3 || y1-y0>3){
+      var ids=marqueeHits(x0,y0,x1,y1).map(function(e){ return e.id; });
+      if(d.add){ var cur=sel.slice(); ids.forEach(function(i){ if(cur.indexOf(i)<0) cur.push(i); }); setSel(expandSel(cur)); }   /* Shift/Ctrl 框选 = 叠加 */
+      else setSel(expandSel(ids));
+    } else renderOverlay();
+    return;
+  }
+  if(d.mode==='createrect'){
+    var x=Math.min(d.x0,d.x1), y=Math.min(d.y0,d.y1), w=Math.abs(d.x1-d.x0), h=Math.abs(d.y1-d.y0);
+    if(w<6 && h<6){ w = d.type==='compound'?156:(d.type==='house'?56:60); h = d.type==='compound'?135:(d.type==='house'?34:40); x=d.x0-w/2; y=d.y0-h/2; }
+    if(d.type==='house') addEl(makeEl('house',{x:x,y:y,w:w,h:h}), !ev.shiftKey);
+    else if(d.type==='compound') addEl(makeEl('compound',{x:x,y:y,w:w,h:h}), !ev.shiftKey);
+    else addEl(makeEl('poly',{pts:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]}), !ev.shiftKey);
+  }
+}
+function onDbl(ev){
+  if(draft && draft.mode==='draw'){ finishDraft(); return; }
+  if(tool!=='select') return;
+  var g=ev.target.closest?ev.target.closest('g[data-id]'):null; if(!g) return;
+  var e=byId(g.getAttribute('data-id')); if(!e||e.locked) return;
+  if(e.group && e.group!==insideGroup){ enterGroup(e.group, e.id); return; }
+  if(e.type==='text'){ focusTextField(); return; }
+  if(!(e.type==='poly'||e.type==='line'||e.type==='road')) return;
+  var p=toScene(ev), n=e.pts.length, segs=(e.type==='poly')?n:n-1, best=-1, bd=1e9;
+  for(var i=0;i<segs;i++){ var r=proj(p,e.pts[i],e.pts[(i+1)%n]); if(r.d<bd){ bd=r.d; best=i; } }
+  if(best>=0 && bd<14/view.k){ e.pts.splice(best+1,0,[snap(p.x),snap(p.y)]); updateEl(e); renderOverlay(); commit(); }
+}
+function onCtx(ev){
+  var h=ev.target.getAttribute?ev.target.getAttribute('data-h'):null;
+  if(h && h.indexOf('v:')===0 && sel.length===1){
+    ev.preventDefault();
+    var e=byId(sel[0]), i=+h.slice(2), min=(e.type==='poly')?3:2;
+    if(e.pts.length>min){ e.pts.splice(i,1); updateEl(e); renderOverlay(); commit(); }
+    else toast('至少保留 '+min+' 个顶点');
+  }
+}
+function onKey(ev){
+  var tag=(ev.target.tagName||'').toLowerCase(), inField=(tag==='input'||tag==='textarea'||tag==='select');
+  if(inField){ if(ev.key==='Escape') ev.target.blur(); return; }
+  var ctrl=ev.ctrlKey||ev.metaKey, k=ev.key;
+  if(k===' '){ spaceDown=true; svg.style.cursor='grab'; ev.preventDefault(); return; }
+  if(k==='Escape'){ if(draft){ draft=null; renderOverlay(); } else if(insideGroup){ leaveGroup(); } else if(tool!=='select') setTool('select'); else setSel([]); return; }
+  if(k==='Enter'){ if(draft) finishDraft(); return; }
+  if(k==='Delete'||k==='Backspace'){ delSel(); ev.preventDefault(); return; }
+  if(ctrl && (k==='g'||k==='G')){ ev.preventDefault(); if(ev.shiftKey) ungroupSelection(); else groupSelection(); return; }
+  if(ctrl && (k==='z'||k==='Z')){ ev.shiftKey?redo():undo(); ev.preventDefault(); return; }
+  if(ctrl && (k==='y'||k==='Y')){ redo(); ev.preventDefault(); return; }
+  if(ctrl && (k==='d'||k==='D')){ duplicate(); ev.preventDefault(); return; }
+  if(ctrl && (k==='a'||k==='A')){ ev.preventDefault(); setSel(scene.elements.filter(function(e){return e.visible&&!e.locked;}).map(function(e){return e.id;})); return; }
+  if(ctrl && (k==='c'||k==='C')){ clipboard=JSON.stringify(sel.map(function(id){ return byId(id); }).filter(Boolean)); toast('已复制 '+sel.length+' 个对象'); return; }
+  if(ctrl && (k==='v'||k==='V')){ if(clipboard){ var arr=JSON.parse(clipboard), news=[], pairs=[]; arr.forEach(function(o){ var c=JSON.parse(JSON.stringify(o)); c.id=newId('u'); translate(c,20,20); pairs.push({from:o,to:c}); scene.elements.push(c); news.push(c.id); });
+    remapGroups(pairs); insideGroup=null;
+    sel=news; renderAll(); commit(); buildForm(); } return; }
+  if(k==='ArrowLeft'||k==='ArrowRight'||k==='ArrowUp'||k==='ArrowDown'){
+    var st=ev.shiftKey?10:1, dx=(k==='ArrowLeft'?-st:(k==='ArrowRight'?st:0)), dy=(k==='ArrowUp'?-st:(k==='ArrowDown'?st:0));
+    nudge(dx,dy); ev.preventDefault(); return;
+  }
+  if(!ctrl && (k==='v'||k==='V')) setTool('select');
+  if(!ctrl && (k==='h'||k==='H')) setTool('pan');
+}
+
+/* ============================== 属性面板 ============================== */
+function focusTextField(){ setTimeout(function(){ var el=document.querySelector('#props [data-key="text"]'); if(el){ el.focus(); el.select(); } },30); }
+var commitTimer=null;
+function applyChange(key,val,live){
+  var touched=[];
+  sel.forEach(function(id){ var e=byId(id); if(!e) return; var sch=SCHEMA[e.type]||[];
+    if(!sch.some(function(f){ return f[0]===key; })) return; e[key]=val; touched.push(e); });
+  touched.forEach(updateEl); renderOverlay();
+  if(live){ clearTimeout(commitTimer); commitTimer=setTimeout(commit,350); }
+  else commit();
+  if(key==='kind'&&touched.length){ touched.forEach(function(e){ if(e.type==='symbol'){ var st=SYM_STYLE[e.kind]; if(st){ e.fill=st[0]; e.stroke=st[1]; updateEl(e); } } }); buildForm(); }
+  if(key==='decor') buildForm();
+}
+function buildForm(){
+  var box=$('props'), h='';
+  if(!sel.length){ box.innerHTML=sceneForm(); bindSceneForm(); return; }
+  var e=byId(sel[0]); if(!e){ box.innerHTML=''; return; }
+  var sch=SCHEMA[e.type]||[];
+  var sameGroup = sel.length>1 && !!e.group && sel.every(function(id){ var x=byId(id); return x && x.group===e.group; });
+  var inThis = !!e.group && insideGroup===e.group;
+  h+='<div class="hint">已选 '+sel.length+' 个对象'+(sel.length>1?'（按第一个对象的类型显示，改动会应用到所有同类选中项）':'')+'</div>';
+  if(sameGroup) h+='<div class="hint" style="color:#b4532a">这是一个编组（'+sel.length+' 个图元）：可整体移动/复制；<b>双击</b>某个图元进入编组后可单独改。</div>';
+  if(inThis) h+='<div class="hint" style="color:#b4532a">编组内部：现在改的是单个图元，按 Esc 回到整组。</div>';
+  h+='<div class="btns"><button data-act="dup">复制</button><button data-act="del">删除</button><button data-act="top">置顶</button><button data-act="bottom">置底</button>'+
+    (sel.length>1?'<button data-act="group">编组</button>':'')+
+    (e.group?'<button data-act="ungroup">解组</button>':'')+
+    (sameGroup?'<button data-act="enter">进入编组</button>':'')+
+    (inThis?'<button data-act="leave">退出编组</button>':'')+
+    (sel.some(function(id){ var x=byId(id); return x&&x.type==='compound'; })?'<button data-act="explode">拆解为可编辑图元</button>':'')+
+    (sel.some(function(id){ var x=byId(id); return x&&x.type==='house'; })?'<button data-act="enclose">围合成院</button>':'')+
+    '</div>';
+  sch.forEach(function(f){
+    if(!fieldShown(e,f[0])) return;
+    var k=f[0], t=f[1], label=f[2], v=e[k];
+    h+='<div class="row"><label>'+label+'</label><div>';
+    if(t==='text') h+='<input type="text" data-key="'+k+'" value="'+esc(v===undefined?'':v)+'">';
+    else if(t==='num') h+='<input type="number" data-key="'+k+'" value="'+v+'" min="'+f[3]+'" max="'+f[4]+'" step="'+f[5]+'">';
+    else if(t==='bool') h+='<input type="checkbox" data-key="'+k+'"'+(v?' checked':'')+'>';
+    else if(t==='select') h+='<select data-key="'+k+'">'+f[3].map(function(o){ return '<option value="'+o[0]+'"'+(String(v)===String(o[0])?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>';
+    else if(t==='color'){ var col=(v&&v.charAt(0)==='#')?v:'#000000';
+      h+='<input type="color" data-key="'+k+'" value="'+col+'"><button data-clear="'+k+'" title="设为无">无</button><span style="color:#7b7263;font-size:11px">'+(v||'无')+'</span>'; }
+    else if(t==='area'){ var txt = (k==='items') ? (e.items||[]).map(function(i){ return i[0]+'|'+i[1]; }).join('\n') : (e.notes||[]).join('\n');
+      h+='<textarea data-key="'+k+'">'+esc(txt)+'</textarea>'; }
+    h+='</div></div>';
+  });
+  if(e.type==='legend'){
+    h+='<div class="hint">色块可选：'+LEGEND_SWATCH.map(function(s){return s[0];}).join(' / ')+'</div>';
+  }
+  box.innerHTML=h;
+  box.querySelectorAll('[data-key]').forEach(function(el){
+    var k=el.getAttribute('data-key');
+    var evn = (el.type==='checkbox'||el.tagName==='SELECT'||el.type==='color') ? 'change' : 'input';
+    el.addEventListener(evn, function(){      var v;
+      if(el.type==='checkbox') v=el.checked;
+      else if(el.type==='number'){ v=parseFloat(el.value); if(isNaN(v)) return; }
+      else if(el.tagName==='TEXTAREA'){
+        if(k==='items') v=el.value.split('\n').filter(function(s){return s.trim();}).map(function(s){ var i=s.indexOf('|'); return i<0? ['field',s.trim()] : [s.slice(0,i).trim(), s.slice(i+1).trim()]; });
+        else v=el.value.split('\n');
+      } else v=el.value;
+      applyChange(k,v,evn==='input');
+    });
+  });
+  box.querySelectorAll('[data-clear]').forEach(function(b){ b.addEventListener('click', function(){ applyChange(b.getAttribute('data-clear'),''); buildForm(); }); });
+  box.querySelectorAll('[data-act]').forEach(function(b){ b.addEventListener('click', function(){
+    var a=b.getAttribute('data-act');
+    if(a==='dup') duplicate(); else if(a==='del') delSel(); else if(a==='top') reorder(99); else if(a==='bottom') reorder(-99);
+    else if(a==='group') groupSelection(); else if(a==='ungroup') ungroupSelection();
+    else if(a==='enter'){ var e1=byId(sel[0]); if(e1&&e1.group) enterGroup(e1.group, sel[0]); }
+    else if(a==='leave') leaveGroup();
+    else if(a==='explode') explodeSelection(); else if(a==='enclose') encloseSelection();
+  }); });
+}
+function sceneForm(){
+  var im=scene.image;
+  return '<div class="row"><label>画布宽</label><div><input type="number" id="scW" value="'+scene.w+'" min="100" step="10"></div></div>'+
+    '<div class="row"><label>画布高</label><div><input type="number" id="scH" value="'+scene.h+'" min="100" step="10"></div></div>'+
+    '<div class="row"><label>背景色</label><div><input type="color" id="scBg" value="'+scene.bg+'"></div></div>'+
+    '<div class="hint" style="border-top:1px dashed #d9d2c2;margin-top:8px">底图（描摹用，不参与选中）</div>'+
+    '<div class="btns"><button id="imgIn">导入图片</button>'+(im?'<button id="imgOut">移除</button>':'')+'</div>'+
+    (im? '<div class="row"><label>透明度</label><div><input type="number" id="imOp" value="'+im.opacity+'" min="0" max="1" step="0.05"></div></div>'+
+         '<div class="row"><label>X</label><div><input type="number" id="imX" value="'+n1(im.x)+'" step="5"></div></div>'+
+         '<div class="row"><label>Y</label><div><input type="number" id="imY" value="'+n1(im.y)+'" step="5"></div></div>'+
+         '<div class="row"><label>宽</label><div><input type="number" id="imW" value="'+n1(im.w)+'" min="10" step="5"></div></div>'+
+         '<div class="row"><label>高</label><div><input type="number" id="imH" value="'+n1(im.h)+'" min="10" step="5"></div></div>' : '<div class="hint">可以把手绘草图导入进来垫在下面描。</div>');
+}
+function bindSceneForm(){
+  function on(id,fn){ var el=$(id); if(el) el.addEventListener('change', fn); }
+  on('scW',function(){ scene.w=Math.max(100,+$('scW').value||scene.w); commit(); renderUnder(); renderOverlay(); });
+  on('scH',function(){ scene.h=Math.max(100,+$('scH').value||scene.h); commit(); renderUnder(); renderOverlay(); });
+  on('scBg',function(){ scene.bg=$('scBg').value; commit(); });
+  on('imgIn',function(){ $('fileImg').click(); });
+  on('imgOut',function(){ scene.image=null; scene.imageHref=''; renderUnder(); commit(); buildForm(); });
+  ['imOp','imX','imY','imW','imH'].forEach(function(k){
+    on(k,function(){ if(!scene.image) return; var v=parseFloat($(k).value); if(isNaN(v)) return;
+      scene.image[{imOp:'opacity',imX:'x',imY:'y',imW:'w',imH:'h'}[k]]=v; renderUnder(); commit(); });
+  });
+}
+function renderLayers(){
+  var rows=scene.elements.slice().reverse().map(function(e){
+    return '<div class="row'+(sel.indexOf(e.id)>=0?' on':'')+'" data-id="'+e.id+'">'+
+      '<span class="tg'+(e.visible?' act':'')+'" data-act="vis" title="显示/隐藏">显</span>'+
+      '<span class="tg'+(e.locked?' act':'')+'" data-act="lock" title="锁定/解锁">锁</span>'+
+      '<span class="nm">'+esc(e.name||defName(e))+'</span>'+(e.group?'<span class="ty" title="已编组" style="color:#b4532a">组</span>':'')+'<span class="ty">'+TYPE_LABEL[e.type]+'</span></div>';
+  }).join('');
+  $('layers').innerHTML=rows;
+}
+function updateStat(){ $('stat').textContent='对象 '+scene.elements.length+' · 选中 '+sel.length; }
+
+/* ============================== 文件 ============================== */
+function standaloneSVG(){
+  var s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+scene.w+' '+scene.h+'" width="'+scene.w+'" height="'+scene.h+'" font-family="'+FONT+'">\n';
+  s+='<defs><clipPath id="canvasClip"><rect x="0" y="0" width="'+scene.w+'" height="'+scene.h+'"/></clipPath></defs>\n';
+  s+='<rect width="'+scene.w+'" height="'+scene.h+'" fill="'+scene.bg+'"/>\n';
+  if(scene.image && scene.imageHref) s+='<image href="'+scene.imageHref+'" x="'+scene.image.x+'" y="'+scene.image.y+'" width="'+scene.image.w+'" height="'+scene.image.h+'" opacity="'+scene.image.opacity+'"/>\n';
+  s+='<g clip-path="url(#canvasClip)">'+sceneBodySVG()+'</g>\n</svg>';
+  return s;
+}
+function exportSVG(){ download(standaloneSVG(),'村庄平面图.svg','image/svg+xml;charset=utf-8'); toast('已导出 SVG'); }
+function exportJSON(){ var o={}; for(var k in scene) o[k]=scene[k]; download(JSON.stringify(o,null,1),'村庄平面图.json','application/json'); toast('已导出 JSON'); }
+function exportPNG(){
+  var str=standaloneSVG(), blob=new Blob([str],{type:'image/svg+xml;charset=utf-8'}), url=URL.createObjectURL(blob), img=new Image();
+  img.onload=function(){
+    var s=2, c=document.createElement('canvas'); c.width=scene.w*s; c.height=scene.h*s;
+    var g=c.getContext('2d'); g.fillStyle=scene.bg; g.fillRect(0,0,c.width,c.height); g.scale(s,s); g.drawImage(img,0,0);
+    try{ c.toBlob(function(b){ if(b){ download(b,'村庄平面图.png','image/png'); toast('已导出 PNG（2 倍）'); } else toast('PNG 导出失败，请改用 SVG'); },'image/png'); }
+    catch(err){ toast('PNG 导出被浏览器限制，请改用 SVG 导出'); }
+    URL.revokeObjectURL(url);
+  };
+  img.onerror=function(){ URL.revokeObjectURL(url); toast('PNG 导出失败，请改用 SVG 导出'); };
+  img.src=url;
+}
+function importJSON(file){
+  var r=new FileReader();
+  r.onload=function(){ try{ var sc=normalize(JSON.parse(r.result)); scene=sc; sel=[]; hist=[]; hi=-1; commit(); renderAll(); buildForm(); fitView(); toast('已导入 '+scene.elements.length+' 个对象'); }
+    catch(err){ toast('导入失败：'+err.message); } };
+  r.readAsText(file,'utf-8');
+}
+function importImg(file){
+  var r=new FileReader();
+  r.onload=function(){ var img=new Image(); img.onload=function(){
+      var k=Math.min(scene.w/img.width, scene.h/img.height);
+      scene.imageHref=r.result;
+      scene.image={x:0,y:0,w:Math.round(img.width*k),h:Math.round(img.height*k),opacity:0.45};
+      renderUnder(); commit(); buildForm(); toast('底图已导入，可在属性面板调位置和透明度'); };
+    img.src=r.result; };
+  r.readAsDataURL(file);
+}
+function newScene(){
+  if(!confirm('新建会清空当前画布（可用撤销找回）。继续？')) return;
+  scene={version:1,w:1000,h:1400,bg:'#f6f1e4',image:null,imageHref:'',elements:[]};
+  sel=[]; renderAll(); commit(); buildForm(); fitView();
+}
+function resetDefault(){
+  if(!confirm('重置为默认细化稿？当前修改会被替换（可用撤销找回）。')) return;
+  var href=scene.imageHref, img=scene.image;
+  scene=normalize(JSON.parse(JSON.stringify(DEFAULT_SCENE)));
+  scene.imageHref=href||''; scene.image=img||null;
+  sel=[]; renderAll(); commit(); buildForm(); fitView(); toast('已重置为默认细化稿');
+}
+
+/* ============================== 启动 ============================== */
+function buildUI(){
+  var top='';
+  [['new','新建',newScene],['imp','导入JSON',function(){$('fileJSON').click();}],['ejson','导出JSON',exportJSON],
+   ['esvg','导出SVG',exportSVG],['epng','导出PNG',exportPNG],null,
+   ['undo','撤销',undo],['redo','重做',redo],null,
+   ['dup','复制',duplicate],['del','删除',delSel],null,
+   ['enclose','围合成院',encloseSelection],['group','编组',groupSelection],['ungroup','解组',ungroupSelection],null,
+   ['up','上移',function(){reorder(1);}],['down','下移',function(){reorder(-1);}],null].forEach(function(b){
+    if(!b){ top+='<span class="sep"></span>'; return; }
+    top+='<button data-top="'+b[0]+'">'+b[1]+'</button>';
+  });
+  top+='<button id="bGrid" class="on" title="坐标吸附到 10px 网格">吸附</button>'+
+       '<button id="bMerge" class="on" title="所有道路合并渲染，路口自动连通；关闭后道路按各自层级绘制">道路连通</button>'+
+       '<span class="sp"></span>'+
+       '<button data-top="zout">−</button><span id="zoomLbl" style="min-width:44px;text-align:center">100%</span><button data-top="zin">＋</button>'+
+       '<button data-top="fit">适应窗口</button><button data-top="reset">重置为默认细化稿</button>';
+  $('topbar').innerHTML=top;
+  $('topbar').addEventListener('click',function(ev){
+    var b=ev.target.closest('button'); if(!b) return;
+    var a=b.getAttribute('data-top');
+    if(!a){ if(b.id==='bGrid'){ gridOn=!gridOn; b.classList.toggle('on',gridOn); } else if(b.id==='bMerge'){ mergeRoads=!mergeRoads; b.classList.toggle('on',mergeRoads); renderAll(); } return; }
+    if(a==='zin'){ var r=svg.getBoundingClientRect(); zoomAt(r.left+r.width/2,r.top+r.height/2,Math.min(8,view.k*1.25)); }
+    else if(a==='zout'){ var r2=svg.getBoundingClientRect(); zoomAt(r2.left+r2.width/2,r2.top+r2.height/2,Math.max(0.05,view.k/1.25)); }
+    else if(a==='fit') fitView();
+    else if(a==='reset') resetDefault();
+    else if(a==='new') newScene();
+    else if(a==='imp') $('fileJSON').click();
+    else if(a==='ejson') exportJSON();
+    else if(a==='esvg') exportSVG();
+    else if(a==='epng') exportPNG();
+    else if(a==='undo') undo(); else if(a==='redo') redo();
+    else if(a==='dup') duplicate(); else if(a==='del') delSel();
+    else if(a==='enclose') encloseSelection(); else if(a==='group') groupSelection(); else if(a==='ungroup') ungroupSelection();
+    else if(a==='up') reorder(1); else if(a==='down') reorder(-1);
+  });
+  var th='<div class="grp">工具</div>';
+  TOOLS.forEach(function(t){ th+='<button data-tool="'+t.id+'" title="'+t.label+(t.key?'（'+t.key+'）':'')+'"><span class="ic">'+t.ic+'</span>'+t.label+'</button>'; });
+  th+='<div id="presets"></div>';
+  $('tools').innerHTML=th;
+  $('tools').addEventListener('click',function(ev){
+    var b=ev.target.closest('button'); if(!b) return;
+    if(b.getAttribute('data-tool')) setTool(b.getAttribute('data-tool'));
+    else if(b.getAttribute('data-preset')){ var p=b.getAttribute('data-preset').split(':'); preset[p[0]]=p[1]; renderPresets(); }
+  });
+  $('layers').addEventListener('click',function(ev){
+    var row=ev.target.closest('.row'); if(!row) return;
+    var id=row.getAttribute('data-id'), e=byId(id), act=ev.target.getAttribute('data-act');
+    if(act==='vis'){ e.visible=!e.visible; renderAll(); commit(); return; }
+    if(act==='lock'){ e.locked=!e.locked; renderOverlay(); renderLayers(); save(); return; }
+    if(ev.shiftKey || ev.ctrlKey || ev.metaKey){ var ids=expandSel([id]), allIn=ids.every(function(i){ return sel.indexOf(i)>=0; });
+      if(allIn) sel=sel.filter(function(i){ return ids.indexOf(i)<0; }); else ids.forEach(function(i){ if(sel.indexOf(i)<0) sel.push(i); });
+      setSel(sel); }
+    else setSel(expandSel([id]));
+  });
+  svg.addEventListener('mousedown',onDown);
+  window.addEventListener('mousemove',onMove);
+  window.addEventListener('mouseup',onUp);
+  svg.addEventListener('dblclick',onDbl);
+  svg.addEventListener('contextmenu',onCtx);
+  svg.addEventListener('wheel',function(ev){ ev.preventDefault(); var f=Math.exp(-ev.deltaY*0.0015);
+    zoomAt(ev.clientX,ev.clientY,Math.min(8,Math.max(0.05,view.k*f))); },{passive:false});
+  window.addEventListener('keydown',onKey);
+  window.addEventListener('keyup',function(ev){ if(ev.key===' '){ spaceDown=false; svg.style.cursor=(tool==='pan')?'grab':'default'; } });
+  $('fileJSON').addEventListener('change',function(ev){ if(ev.target.files[0]) importJSON(ev.target.files[0]); ev.target.value=''; });
+  $('fileImg').addEventListener('change',function(ev){ if(ev.target.files[0]) importImg(ev.target.files[0]); ev.target.value=''; });
+}
+
+function boot(){
+  buildUI();
+  var sc=null, fromLocal=false;
+  try{ var s=localStorage.getItem(KEY); if(s){ sc=JSON.parse(s); fromLocal=true; } }catch(err){ sc=null; }
+  if(!sc || !Array.isArray(sc.elements) || !sc.elements.length) sc=JSON.parse(JSON.stringify(DEFAULT_SCENE));
+  scene=normalize(sc);
+  hist=[snapshot()]; hi=0;
+  renderAll(); renderLayers(); buildForm(); updateStat(); setTool('select');
+  fitView();
+  if(fromLocal) toast('已载入上次保存的画布（“重置为默认细化稿”可恢复初始内容）');
+}
+window.VILLAGE_EDITOR={ getScene:function(){ return scene; }, setScene:function(s){ scene=normalize(s); sel=[]; insideGroup=null; renderAll(); commit(); buildForm(); },
+  standaloneSVG:standaloneSVG, setTool:setTool, fitView:fitView,
+  getSel:function(){ return sel.slice(); }, setSel:setSel, enterGroup:enterGroup, leaveGroup:leaveGroup,
+  groupSelection:groupSelection, ungroupSelection:ungroupSelection,
+  encloseSelection:encloseSelection, explodeSelection:explodeSelection,
+  insideGroup:function(){ return insideGroup; } };
+boot();
+})();
+</script>
+</body>
+</html>
